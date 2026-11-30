@@ -21,7 +21,7 @@ Before leaving a wrong branch, run `git log --oneline origin/main..HEAD` and `gi
 
 Stop and tell the user if:
 
-- `git status -sb` shows changes that do not belong to this work item, or `list_sessions` shows another active session in the main checkout. Ask the user and suggest a worktree (*In A Worktree* below) instead of carrying the changes over. Only this session's own uncommitted changes carry over.
+- `git status -sb` shows changes that do not belong to this work item, or `list_sessions` shows another active session in the main checkout, other than the chat that handed this work over with `/handoff` (it makes no more edits, and the changes are this work item's own). Ask the user and suggest a worktree (*In A Worktree* below) instead of carrying the changes over. Only this session's own uncommitted changes carry over.
 - `git switch` refuses because the uncommitted changes conflict with the other branch.
 - `git switch main` refuses because `main` is checked out in a worktree. Never check out `main` in a worktree for this reason.
 - `git pull --ff-only` fails because local `main` has diverged from `origin/main`. Never commit on `main` to fix it.
