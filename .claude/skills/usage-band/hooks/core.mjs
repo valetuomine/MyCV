@@ -114,6 +114,52 @@ export const kilo = (tokens) => `${Math.round(tokens / 1000)}k`;
 export const contextStopReason = (tokens, stopTokens) =>
   `Konteksti on ${kilo(tokens)} tokenia (raja ${kilo(stopTokens)}). Aja /handoff ja jatka työtä uudessa chatissa annetulla aloitusviestillä. /-komennot (/handoff, /compact, /clear) sallitaan.`;
 
+/** The tag name of the message the app delivers when a session this chat started finishes a turn. */
+const CHILD_SESSION_TAG = 'side-sessions-event';
+
+/** The tag name of the message the app delivers when a background task finishes. */
+const TASK_NOTIFICATION_TAG = 'task-notification';
+
+/** The tag name of the message the app delivers about a monitored pull request. */
+const CI_MONITOR_TAG = 'ci-monitor-event';
+
+/** The start of the tag names of a slash command's output, such as `<local-command-stdout>`. */
+const LOCAL_COMMAND_TAG = 'local-command-';
+
+/** The tag name of the message that carries a slash command's name and arguments. */
+const COMMAND_MESSAGE_TAG = 'command-message';
+
+/** The start of the tag names of a shell command typed with `!`, such as `<bash-input>` and `<bash-stdout>`. */
+const BASH_TAG = 'bash-';
+
+/** The tag name of the message that carries a memory the user added with `#`. */
+const USER_MEMORY_TAG = 'user-memory';
+
+/**
+ * The one list of tags that mark a message the app or another session wrote, not the user. Every entry is a
+ * named constant above, and each is the start of a tag name after `<`, so `LOCAL_COMMAND_TAG` also covers
+ * `<local-command-stdout>`. The context limit hook ({@link isChildSessionReport}) lets only
+ * {@link CHILD_SESSION_TAG} through the stop, while the improve-system transcript analysis (`extract.mjs`) skips
+ * every entry. A plain array of strings is the simplest shape that both a prefix check and a regular expression
+ * can be built from, and `core.mjs` stays free of imports.
+ */
+export const AUTOMATED_TAGS = Object.freeze([
+  CHILD_SESSION_TAG,
+  CI_MONITOR_TAG,
+  TASK_NOTIFICATION_TAG,
+  LOCAL_COMMAND_TAG,
+  COMMAND_MESSAGE_TAG,
+  BASH_TAG,
+  USER_MEMORY_TAG,
+]);
+
+/**
+ * Tells whether a transcript entry's text is a task notification, which never starts a user turn.
+ * @param {string} text The message text.
+ * @returns {boolean} True for a `<task-notification>`.
+ */
+export const isTaskNotification = (text) => text.trimStart().startsWith(`<${TASK_NOTIFICATION_TAG}>`);
+
 /**
  * Tells whether a prompt is the report of a session this chat started (a handoff's new session or any child
  * session): the app delivers it as a `<system-reminder>` that names the session "you started (local_...)"
@@ -126,7 +172,7 @@ export const contextStopReason = (tokens, stopTokens) =>
  */
 export const isChildSessionReport = (text) => {
   const start = text.trimStart();
-  if (start.startsWith('<side-sessions-event>')) return true;
+  if (start.startsWith(`<${CHILD_SESSION_TAG}>`)) return true;
   return start.startsWith('<system-reminder>') && /\bThe session "[^"\n]*" you started \(local_[\w-]+\)/.test(start.slice(0, 600));
 };
 

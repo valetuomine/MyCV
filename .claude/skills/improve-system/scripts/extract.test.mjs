@@ -3,7 +3,7 @@
  * Run: node --test .claude/skills/improve-system/scripts/
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -23,8 +23,10 @@ const {
   repoPath,
   run,
   userText,
+  isAutomated,
   workByBranch,
 } = await import('./extract.mjs');
+const { AUTOMATED_TAGS, isChildSessionReport, isTaskNotification } = await import('../../usage-band/hooks/core.mjs');
 const { applyRun, emptyState, readState, reportPath, toTime, writeState } = await import('./state.mjs');
 
 const user = (timestamp, content, extra = {}) => ({
@@ -68,10 +70,10 @@ before(() => {
   writeTranscript(main, 's1.jsonl', [
     { type: 'custom-title', customTitle: 'Taustan korjaus', sessionId: 's1' },
     user('2026-11-01T10:00:00.000Z', 'Implement User Story 1: Tausta. Read the work item.'),
-    toolUse('2026-11-01T10:01:00.000Z', 't1', 'Read', { file_path: 'C:\\Users\\dev\\repos\\MyCV\\DESIGN.md' }),
+    toolUse('2026-11-01T10:01:00.000Z', 't1', 'Read', { file_path: String.raw`C:\Users\dev\repos\MyCV\DESIGN.md` }),
     user('2026-11-01T10:05:00.000Z', 'Tausta välkkyy taas mobiilissa, korjaa animaatio hitaammaksi.'),
     toolUse('2026-11-01T10:06:00.000Z', 't2', 'Edit', {
-      file_path: 'C:\\Users\\dev\\repos\\MyCV\\src\\Frontend\\src\\components\\Background.tsx',
+      file_path: String.raw`C:\Users\dev\repos\MyCV\src\Frontend\src\components\Background.tsx`,
     }),
     user('2026-11-01T10:06:30.000Z', 'Hyvä, jatka.'),
     toolUse('2026-11-01T10:06:40.000Z', 't2b', 'Edit', {
@@ -153,7 +155,7 @@ describe('helpers', () => {
   });
 
   test('repoPath handles the main checkout and worktrees', () => {
-    assert.equal(repoPath('C:\\r\\MyCV\\src\\Frontend\\a.tsx'), 'src/Frontend/a.tsx');
+    assert.equal(repoPath(String.raw`C:\r\MyCV\src\Frontend\a.tsx`), 'src/Frontend/a.tsx');
     assert.equal(repoPath('C:/r/MyCV/.claude/worktrees/w1/src/Frontend/b.tsx'), 'src/Frontend/b.tsx');
   });
 
@@ -194,6 +196,41 @@ describe('helpers', () => {
   });
 });
 
+describe('automated message tags', () => {
+  test('every tag of the shared list is skipped by the analysis', () => {
+    assert.ok(AUTOMATED_TAGS.length > 0);
+    for (const tag of AUTOMATED_TAGS) assert.equal(isAutomated(`<${tag}>x`), true, tag);
+    assert.equal(isAutomated('Tausta välkkyy, korjaa se.'), false);
+    assert.equal(isAutomated('<unknown-event>x'), false);
+  });
+
+  test('the side-sessions tag is in the shared list and the context limit hook accepts it', () => {
+    assert.ok(AUTOMATED_TAGS.includes('side-sessions-event'));
+    assert.equal(isChildSessionReport('<side-sessions-event>x'), true);
+    assert.equal(isAutomated('<side-sessions-event>x'), true);
+  });
+
+  test('a tag is written in core.mjs only, not copied into any other hook or script', () => {
+    const folders = ['.', '../../../hooks', '../../usage-band/hooks'];
+    const files = folders.flatMap((folder) => {
+      const root = new URL(`${folder}/`, import.meta.url);
+      return readdirSync(root)
+        .filter((name) => /\.(?:mjs|tsx?|mts)$/u.test(name) && !/\.test\./u.test(name) && name !== 'core.mjs' && name !== 'core.d.mts')
+        .map((name) => new URL(name, root));
+    });
+    assert.ok(files.length > 3);
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      for (const tag of AUTOMATED_TAGS) assert.equal(source.includes(`<${tag}`), false, `${file.pathname}: <${tag}`);
+    }
+  });
+
+  test('isTaskNotification matches the task notification tag only', () => {
+    assert.equal(isTaskNotification('  <task-notification>x'), true);
+    assert.equal(isTaskNotification('<side-sessions-event>x'), false);
+  });
+});
+
 describe('run', () => {
   test('finds UI feedback with the frontend file edited after it', () => {
     const result = extract('2026-10-01T00:00:00.000Z');
@@ -208,7 +245,7 @@ describe('run', () => {
     const result = extract('2026-10-01T00:00:00.000Z');
     assert.equal(result.counts.sessions, 2);
     assert.deepEqual(result.work.map((w) => [w.branch, w.sessions]), [['feat/US-1_Test', 2]]);
-    assert.deepEqual(result.work[0].checkouts.toSorted(), ['main', 'us-1-test-abc123']);
+    assert.deepEqual(result.work[0].checkouts.toSorted((a, b) => a.localeCompare(b)), ['main', 'us-1-test-abc123']);
     assert.equal(result.work[0].title, 'Taustan korjaus');
     for (const skipped of ['väri on väärin', 'Background (from', 'local-command']) {
       assert.ok(!JSON.stringify(result).includes(skipped), skipped);

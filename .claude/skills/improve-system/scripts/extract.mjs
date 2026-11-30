@@ -11,6 +11,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AUTOMATED_TAGS } from '../../usage-band/hooks/core.mjs';
 import { readState } from './state.mjs';
 
 const EXCERPT = 280;
@@ -89,7 +90,7 @@ export const UI_VOCABULARY = stemRegex([
   'välkky',
   'väri',
   'varjo',
-  'väli(?:t|n|en|stys|stykse)?(?![\\p{L}])',
+  String.raw`väli(?:t|n|en|stys|stykse)?(?![\p{L}])`,
   'marginaal',
   'padding',
   'tyhjä tila',
@@ -126,13 +127,35 @@ export const UI_VOCABULARY = stemRegex([
 /** Kickoff prompts and automated messages are not feedback, even when they use the same words. */
 const NOT_FEEDBACK = [/^Act as /iu, /^Implement (?:User Story|Task) \d+/iu];
 
-/** Messages that the app or another session wrote, not the user: they are skipped altogether. */
+/**
+ * Compares two strings for sorting, such as ISO dates, which sort correctly as text.
+ * @param {string} a The first string.
+ * @param {string} b The second string.
+ * @returns {number} A negative number, zero or a positive number.
+ */
+const compareText = (a, b) => String(a).localeCompare(String(b));
+
+/**
+ * Escapes the characters that a regular expression treats as syntax, so a tag is matched as plain text.
+ * @param {string} text The text to match literally.
+ * @returns {string} The escaped text.
+ */
+const escapeRegExp = (text) => text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
+
+/** Messages that the app or another session wrote, not the user: they are skipped altogether. The tags come from `core.mjs`, shared with the context limit hook. */
 const AUTOMATED = [
-  /^<(?:side-sessions-event|ci-monitor-event|task-notification|local-command-|command-message|bash-|user-memory)/u,
+  new RegExp(`^<(?:${AUTOMATED_TAGS.map(escapeRegExp).join('|')})`, 'u'),
   /^Background \(from the session that started this one\)/u,
   /^\[Artifact comment sent to Claude\]/u,
   /^\[Request interrupted by user/u,
 ];
+
+/**
+ * Tells whether a message was written by the app or another session.
+ * @param {string} text The message text.
+ * @returns {boolean} True when the analysis skips it.
+ */
+export const isAutomated = (text) => AUTOMATED.some((pattern) => pattern.test(text));
 
 /**
  * Lists the transcript folders that belong to MyCV: the main checkout and every worktree.
@@ -429,7 +452,7 @@ const addMessage = (session, text, timestamp) => {
     session.commands.push(command[1].trim());
     return;
   }
-  if (AUTOMATED.some((pattern) => pattern.test(text))) return;
+  if (isAutomated(text)) return;
   session.messages.push({ at: timestamp, text });
 };
 
@@ -439,7 +462,7 @@ const addMessage = (session, text, timestamp) => {
  * @returns {number} Active minutes.
  */
 export const activeMinutes = (times) => {
-  const sorted = [...times].sort((a, b) => a - b);
+  const sorted = times.toSorted((a, b) => a - b);
   let total = 0;
   for (let i = 1; i < sorted.length; i += 1) total += Math.min(sorted[i] - sorted[i - 1], IDLE_CAP_MS);
   return Math.round(total / 60000);
@@ -499,8 +522,8 @@ export const repeatedPrompts = (sessions) => {
   }
   return groups
     .filter((g) => g.sessions.size > 1)
-    .sort((a, b) => b.count - a.count)
-    .map((g) => ({ text: g.text, count: g.count, sessions: g.sessions.size, lastDate: g.dates.sort().at(-1) }));
+    .toSorted((a, b) => b.count - a.count)
+    .map((g) => ({ text: g.text, count: g.count, sessions: g.sessions.size, lastDate: g.dates.toSorted(compareText).at(-1) }));
 };
 
 /**
@@ -523,7 +546,7 @@ export const pastedContent = (sessions) => {
     }
   }
   return [...byHash.values()]
-    .sort((a, b) => b.count - a.count || b.length - a.length)
+    .toSorted((a, b) => b.count - a.count || b.length - a.length)
     .map((entry) => ({ ...entry, sessions: entry.sessions.size }));
 };
 
@@ -535,7 +558,7 @@ export const pastedContent = (sessions) => {
 const countBy = (items) => {
   const counts = new Map();
   for (const item of items) counts.set(item, (counts.get(item) ?? 0) + 1);
-  return Object.fromEntries([...counts.entries()].sort((a, b) => b[1] - a[1]));
+  return Object.fromEntries([...counts.entries()].toSorted((a, b) => b[1] - a[1]));
 };
 
 /**
@@ -603,7 +626,7 @@ export const instructionUse = (repo, sessions) => {
       reads: (reads[path] ?? 0) + (invocations[skillOf(path)] ?? 0),
       autoLoaded: isAutoLoaded(path),
     }))
-    .sort((a, b) => Number(a.autoLoaded) - Number(b.autoLoaded) || a.reads - b.reads);
+    .toSorted((a, b) => Number(a.autoLoaded) - Number(b.autoLoaded) || a.reads - b.reads);
 };
 
 /**
@@ -643,7 +666,7 @@ export const workByBranch = (sessions) => {
     if (!group.firstStart || start < group.firstStart) group.firstStart = start;
     groups.set(key, group);
   }
-  return [...groups.values()].sort((a, b) => b.activeMinutes - a.activeMinutes);
+  return [...groups.values()].toSorted((a, b) => b.activeMinutes - a.activeMinutes);
 };
 
 /**

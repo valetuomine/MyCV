@@ -9,7 +9,7 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { contextStopReason, contextWarning, isChildSessionReport, kilo, parseContextLimits } from '../skills/usage-band/hooks/core.mjs';
+import { contextStopReason, contextWarning, isChildSessionReport, isTaskNotification, kilo, parseContextLimits } from '../skills/usage-band/hooks/core.mjs';
 
 const TAIL_BYTES = 256 * 1024;
 const LARGE_TAIL_BYTES = 4 * 1024 * 1024;
@@ -137,7 +137,7 @@ const turnStartOf = (entry) => {
   const blocks = Array.isArray(content) ? content : [];
   if (blocks.some((block) => block?.type === 'tool_result')) return null;
   const text = typeof content === 'string' ? content : blocks.map((block) => (block?.type === 'text' ? String(block.text ?? '') : '')).join('');
-  if (text.trimStart().startsWith('<task-notification>')) return null;
+  if (isTaskNotification(text)) return null;
   return { text, isMeta: entry.isMeta === true };
 };
 
