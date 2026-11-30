@@ -3,7 +3,8 @@
 // The size is read from the end of the transcript, so it also works where the status line does not run.
 // It never fails: any error means doing nothing. Subagent tool calls are ignored.
 // For tests, the CONTEXT_BUDGET_CONFIG environment variable replaces the settings file name (a path
-// resolved against this folder).
+// resolved against this folder), and CONTEXT_BUDGET_STATE_DIR replaces the temp folder that holds the
+// per-session state file (a path resolved against the current folder).
 import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -59,20 +60,21 @@ const readTail = (path, bytes) => {
 };
 
 /**
- * Finds the context size of the latest main-chain assistant message in a transcript tail.
+ * Walks the lines of a transcript tail from the end and returns the first result of pick. Lines
+ * without the needle are skipped without parsing, and a cut or broken line is skipped.
+ * @template T
  * @param {string} text The tail text.
- * @returns {number | null} Input, cache read and cache creation tokens, or null when none is found.
+ * @param {string} needle A string a line must contain to be parsed.
+ * @param {(entry: any) => T | null} pick Reads the wanted value from a parsed entry, or null for an entry to skip.
+ * @returns {T | null} The first non-null result from the end, or null when there is none.
  */
-const findContextTokens = (text) => {
+const findInTail = (text, needle, pick) => {
   const lines = text.split('\n');
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i].includes('"usage"')) continue;
+    if (!lines[i].includes(needle)) continue;
     try {
-      const entry = JSON.parse(lines[i]);
-      const usage = entry?.message?.usage;
-      if (entry?.type !== 'assistant' || entry.isSidechain === true || !usage) continue;
-      const total = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
-      if (Number.isFinite(total) && total > 0) return total;
+      const found = pick(JSON.parse(lines[i]));
+      if (found !== null) return found;
     } catch {
       // A cut or broken line is skipped.
     }
@@ -81,17 +83,45 @@ const findContextTokens = (text) => {
 };
 
 /**
- * Reads the context size from the end of the transcript, retrying once with a larger tail when a
- * very long line hides the latest usage.
+ * Reads a value from the end of a transcript, retrying once with a larger tail when the small one
+ * does not hold it, for example when a very long line hides it.
+ * @template T
+ * @param {string} path The transcript JSONL path.
+ * @param {(text: string) => T | null} find Looks for the value in a tail text.
+ * @returns {T | null} The value, or null when none is found.
+ */
+const findInTranscript = (path, find) => {
+  const small = readTail(path, TAIL_BYTES);
+  const found = find(small.text);
+  if (found !== null || small.whole) return found;
+  return find(readTail(path, LARGE_TAIL_BYTES).text);
+};
+
+/**
+ * Reads the context size of an assistant transcript entry.
+ * @param {any} entry The parsed transcript entry.
+ * @returns {number | null} Input, cache read and cache creation tokens, or null for an entry to skip.
+ */
+const contextTokensOf = (entry) => {
+  const usage = entry?.message?.usage;
+  if (entry?.type !== 'assistant' || entry.isSidechain === true || !usage) return null;
+  const total = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
+  return Number.isFinite(total) && total > 0 ? total : null;
+};
+
+/**
+ * Finds the context size of the latest main-chain assistant message in a transcript tail.
+ * @param {string} text The tail text.
+ * @returns {number | null} Input, cache read and cache creation tokens, or null when none is found.
+ */
+const findContextTokens = (text) => findInTail(text, '"usage"', contextTokensOf);
+
+/**
+ * Reads the context size from the end of the transcript.
  * @param {string} path The transcript JSONL path.
  * @returns {number | null} The context size, or null when none is found.
  */
-const readContextTokens = (path) => {
-  const small = readTail(path, TAIL_BYTES);
-  const found = findContextTokens(small.text);
-  if (found !== null || small.whole) return found;
-  return findContextTokens(readTail(path, LARGE_TAIL_BYTES).text);
-};
+const readContextTokens = (path) => findInTranscript(path, findContextTokens);
 
 /**
  * Reads the message of a transcript entry when the entry can start a turn: a main-chain user entry
@@ -118,43 +148,33 @@ const turnStartOf = (entry) => {
  * @param {string} text The tail text.
  * @returns {{text: string, isMeta: boolean} | null} The message, or null when the turn start is not in the tail.
  */
-const findTurnStart = (text) => {
-  const lines = text.split('\n');
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i].includes('"type":"user"')) continue;
-    try {
-      const start = turnStartOf(JSON.parse(lines[i]));
-      if (start !== null) return start;
-    } catch {
-      // A cut or broken line is skipped.
-    }
-  }
-  return null;
-};
+const findTurnStart = (text) => findInTail(text, '"type":"user"', turnStartOf);
 
 /**
  * Tells whether the current turn was started by the merge check wake-up: a meta entry whose prompt
  * starts with {@link MERGE_CHECK_TAG}, or with the untagged text of jobs scheduled before the tag.
  * Such a turn must only report and never start a handoff. A message the user typed is never a wake-up,
- * even with the tag. Retries once with a larger tail when the turn start is not in the small one.
+ * even with the tag.
  * @param {string} path The transcript JSONL path.
  * @returns {boolean} True for a merge check turn; false for any other turn or when it cannot be told.
  */
 const isMergeCheckTurn = (path) => {
-  const small = readTail(path, TAIL_BYTES);
-  let start = findTurnStart(small.text);
-  if (start === null && !small.whole) start = findTurnStart(readTail(path, LARGE_TAIL_BYTES).text);
+  const start = findInTranscript(path, findTurnStart);
   if (!start?.isMeta) return false;
   const prompt = start.text.trimStart();
   return prompt.startsWith(MERGE_CHECK_TAG) || prompt.startsWith(OLD_MERGE_CHECK_PROMPT);
 };
 
 /**
- * Builds the path of the per-session state file in the temp directory.
+ * Builds the path of the per-session state file in the temp directory, or in the folder of
+ * CONTEXT_BUDGET_STATE_DIR when it is set.
  * @param {string} sessionId The session id.
  * @returns {string} The file path.
  */
-const statePath = (sessionId) => join(tmpdir(), `mycv-context-${sessionId.replaceAll(/[^\w-]/g, '_')}.json`);
+const statePath = (sessionId) => {
+  const dir = process.env.CONTEXT_BUDGET_STATE_DIR ? resolve(process.env.CONTEXT_BUDGET_STATE_DIR) : tmpdir();
+  return join(dir, `mycv-context-${sessionId.replaceAll(/[^\w-]/g, '_')}.json`);
+};
 
 /**
  * Reads the per-session notice state.

@@ -3,14 +3,18 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const hookPath = join(dirname(fileURLToPath(import.meta.url)), "context-budget.mjs");
-const OVER_STOP = 250_000;
+const LIMITS = { warnTokens: 100_000, stopTokens: 200_000, repeatEveryTokens: 25_000 };
+const OVER_STOP = LIMITS.stopTokens + 50_000;
+const UNDER_STOP = LIMITS.warnTokens + 60_000;
+const configPath = () => join(dir, "limits.json");
+const hookEnv = () => ({ ...process.env, CONTEXT_BUDGET_CONFIG: configPath(), CONTEXT_BUDGET_STATE_DIR: dir });
 let dir = "";
 let sessionId = "";
 
@@ -42,6 +46,7 @@ const run = (event, lines) => {
   writeFileSync(transcript, lines.join("\n") + "\n");
   const out = execFileSync(process.execPath, [hookPath], {
     encoding: "utf8",
+    env: hookEnv(),
     input: JSON.stringify({ hook_event_name: event, session_id: sessionId, transcript_path: transcript, prompt: "" }),
   });
   return out ? JSON.parse(out) : null;
@@ -59,11 +64,11 @@ const toolResult = toolResultWith("ok");
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ctx-budget-test-"));
   sessionId = `test-${randomUUID()}`;
+  writeFileSync(configPath(), JSON.stringify(LIMITS));
 });
 
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
-  rmSync(join(tmpdir(), `mycv-context-${sessionId}.json`), { force: true });
 });
 
 describe("context-budget PostToolUse over stopTokens", () => {
@@ -129,7 +134,7 @@ describe("context-budget PostToolUse over stopTokens", () => {
 describe("context-budget over stopTokens, other cases", () => {
   test("a merge check wake-up under the stop limit still gets the warning", () => {
     const wake = userLine("[merge-check] Merge check for pull request 226", { isMeta: true });
-    const output = run("PostToolUse", [wake, assistantLine(160_000)]);
+    const output = run("PostToolUse", [wake, assistantLine(UNDER_STOP)]);
     assert.match(output.hookSpecificOutput.additionalContext, /plan a safe stopping point/);
   });
 
@@ -138,8 +143,16 @@ describe("context-budget over stopTokens, other cases", () => {
     writeFileSync(transcript, assistantLine(OVER_STOP) + "\n");
     const out = execFileSync(process.execPath, [hookPath], {
       encoding: "utf8",
+      env: hookEnv(),
       input: JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: sessionId, transcript_path: transcript, prompt: "[merge-check] hello" }),
     });
     assert.equal(JSON.parse(out).decision, "block");
+  });
+});
+
+describe("context-budget test isolation", () => {
+  test("the state file goes to CONTEXT_BUDGET_STATE_DIR", () => {
+    run("PostToolUse", [assistantLine(UNDER_STOP)]);
+    assert.ok(readdirSync(dir).some((name) => name.startsWith("mycv-context-") && name.includes(sessionId)));
   });
 });
