@@ -20,7 +20,11 @@ The frontend `lint` script also lints the Node scripts in `.claude/hooks/`, `.cl
 - fixing a lint, `dotnet format` or Prettier warning that the main chat has already diagnosed, with the file, the line and the exact change in the prompt;
 - fixing a markdownlint finding, or running the check and listing its output.
 
-Never use `haiku` for anything that judges or decides: the code review and its delta review (*Run The Review* in [code-review.md](code-review.md) keeps `sonnet` or `opus`), the browser subagent (`sonnet`, `medium`, see *Browser subagent* below), deciding whether a finding is a bug, or any change to behavior. A mechanical subagent that finds the task is not mechanical stops and reports it, instead of guessing. The checks themselves (`dotnet`, `npm`, `markdownlint`) run in the main chat as before, and no check is dropped or weakened to make a cheaper model pass.
+Never use `haiku` for anything that judges or decides: the code review and its delta review (*Run The Review* in [code-review.md](code-review.md) keeps `sonnet` or `opus`), the browser subagent (`sonnet`, `medium`, see *Browser subagent* below), deciding whether a finding is a bug, or any change to behavior.
+
+A mechanical subagent that finds the task is not mechanical stops and reports it, instead of guessing.
+
+The checks themselves (`dotnet`, `npm`, `markdownlint`) run in the main chat as before, and no check is dropped or weakened to make a cheaper model pass.
 
 **Backend** (anything under `src/Backend`, `src/MyCV.sln` or `templates/dotnet-build-job.yml`):
 

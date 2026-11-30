@@ -154,12 +154,12 @@ const OUTCOME_MARK: Record<Outcome, string> = {
  */
 function headerText(runningCount: number, endedCount: number): string {
   if (runningCount === 0) {
-    return `Taustaagentit: kaikki päättyneet (${endedCount})`
+    return `Tausta-agentit: kaikki päättyneet (${endedCount})`
   }
 
   const ended = endedCount > 0 ? `, ${endedCount} päättynyt` : ''
 
-  return `Taustaagentit: ${runningCount} käynnissä${ended}`
+  return `Tausta-agentit: ${runningCount} käynnissä${ended}`
 }
 
 /**

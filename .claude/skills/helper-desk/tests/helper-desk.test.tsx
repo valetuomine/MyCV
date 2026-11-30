@@ -58,7 +58,7 @@ test('the view counts running agents and lists each one', () => {
   const tracked = track(empty, [agent('a'), agent('b', { label: 'Tarkistaa diffin' })], 65_000)
 
   expect(deskRows(tracked, 65_000)).toEqual([
-    'Taustaagentit: 2 käynnissä',
+    'Tausta-agentit: 2 käynnissä',
     '… general-purpose · Avaa kirjautumissivun · 1 min 05 s',
     '… general-purpose · Tarkistaa diffin · 1 min 05 s',
   ])
@@ -69,7 +69,7 @@ test('a finished agent is shown with its last words, then the view clears', () =
   const done = track(running, [agent('a', { status: 'completed', label: 'Kaikki toimii' })], 5000)
 
   expect(deskRows(done, 5000)).toEqual([
-    'Taustaagentit: kaikki päättyneet (1)',
+    'Tausta-agentit: kaikki päättyneet (1)',
     '✓ valmis general-purpose · Kaikki toimii',
   ])
 
@@ -97,7 +97,7 @@ test('an idle agent has ended its turn and a waiting one is marked', () => {
   const next = track(running, [agent('a', { status: 'idle' }), agent('b', { status: 'waiting' })], 3000)
 
   expect(deskRows(next, 3000)).toEqual([
-    'Taustaagentit: 1 käynnissä, 1 päättynyt',
+    'Tausta-agentit: 1 käynnissä, 1 päättynyt',
     '⏸ general-purpose · Avaa kirjautumissivun · 3 s',
     '✓ valmis general-purpose · Avaa kirjautumissivun',
   ])
@@ -111,7 +111,7 @@ test('the header counts ended agents of any outcome', () => {
     1000,
   )
 
-  expect(deskRows(done, 1000)[0]).toBe('Taustaagentit: 1 käynnissä, 2 päättynyt')
+  expect(deskRows(done, 1000)[0]).toBe('Tausta-agentit: 1 käynnissä, 2 päättynyt')
 })
 
 test('an idle agent that wakes up again is shown once, as running', () => {
@@ -120,7 +120,7 @@ test('an idle agent that wakes up again is shown once, as running', () => {
   const woke = track(idle, [agent('a')], 2000)
 
   expect(rowsOf(woke, 2000).map(row => row.id)).toEqual(['header', 'a'])
-  expect(deskRows(woke, 2000)[0]).toBe('Taustaagentit: 1 käynnissä')
+  expect(deskRows(woke, 2000)[0]).toBe('Tausta-agentit: 1 käynnissä')
 })
 
 test('the rows keep a stable id for each agent', () => {
@@ -164,14 +164,14 @@ test('a running agent draws the row on every surface but the terminal', async ($
   for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...AREA, surface })
 
-    expect((await ui.find({ type: 'Text', text: /Taustaagentit: 1 käynnissä/ }))?.text).toBe('Taustaagentit: 1 käynnissä')
+    expect((await ui.find({ type: 'Text', text: /Tausta-agentit: 1 käynnissä/ }))?.text).toBe('Tausta-agentit: 1 käynnissä')
     expect((await ui.find({ type: 'Text', text: /1 min 05 s/ }))?.text).toContain('1 min 05 s')
     await ui.unmount()
   }
 
   const terminal = await $.ui.mount({ ...AREA, surface: 'terminal' })
 
-  expect(await terminal.find({ type: 'Text', text: /Taustaagentit/ })).toBeUndefined()
+  expect(await terminal.find({ type: 'Text', text: /Tausta-agentit/ })).toBeUndefined()
   expect((await terminal.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
   await terminal.unmount()
 })
