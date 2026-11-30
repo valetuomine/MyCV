@@ -14,6 +14,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MAX_LOG_LINE_CHARS = 300;
+
+/** Age in hours after which the sync log counts as stale: several runs of the registered schedule (hooks.md) were missed. */
+const STALE_LOG_HOURS = 1;
 const TOTAL_BUDGET_MS = 25_000;
 const MIN_COMMAND_MS = 1_000;
 const FETCH_TIMEOUT_MS = 15_000;
@@ -172,6 +175,22 @@ const lastSyncLogLine = () => {
 };
 
 /**
+ * Tells whether the sync script's last log line is too old for the registered schedule. The script logs one line per
+ * run, so an old last line means the schedule is not set or has stopped, or the machine was off. Only used inside the
+ * main-checkout note, so it shows only together with another main-checkout problem.
+ * @param {string} line - The last log line, starting with an ISO timestamp.
+ * @returns {string} A warning with the age in hours; empty when the line is recent or has no readable timestamp.
+ */
+const staleLogWarning = (line) => {
+  const written = Date.parse(line.split(" ")[0]);
+  if (Number.isNaN(written)) return "";
+  const hours = (Date.now() - written) / 3_600_000;
+  return hours > STALE_LOG_HOURS
+    ? ` That line is ${Math.floor(hours)} h old: the script logs one line per run, so the schedule is probably not set or has stopped, or the machine was off (see hooks.md); until it runs, a detached HEAD or a stray branch stays as it is.`
+    : "";
+};
+
+/**
  * Tells the session what to do next in the main checkout, which is where work starts by default (branch.md of
  * create-pull-request): bring main up to date and create the work's branch from it.
  * @param {string} branch - The current branch, empty on a detached HEAD.
@@ -207,7 +226,7 @@ const reportMainCheckout = (behind, branch) => {
   if (problems.length === 0) return "";
   const last = lastSyncLogLine();
   const why = last
-    ? `The last line of the sync script's log: "${last}".`
+    ? `The last line of the sync script's log: "${last}".${staleLogWarning(last)}`
     : "The sync script's log was not found or is empty, so the script may not have run: the schedule may not be set (see hooks.md).";
   let sync =
     "The hook does not change the main checkout, and the sync-main-checkout.mjs script leaves a feature branch alone until the checkout is back on main (see hooks.md).";
