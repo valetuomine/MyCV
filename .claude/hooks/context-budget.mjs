@@ -12,6 +12,8 @@ import { contextStopReason, contextWarning, kilo, parseContextLimits } from '../
 
 const TAIL_BYTES = 256 * 1024;
 const LARGE_TAIL_BYTES = 4 * 1024 * 1024;
+const MERGE_CHECK_TAG = '[merge-check]';
+const OLD_MERGE_CHECK_PROMPT = 'Merge check for';
 
 /**
  * Reads context-budget.json; a missing file, bad JSON, a bad value or warnTokens at or above
@@ -92,6 +94,62 @@ const readContextTokens = (path) => {
 };
 
 /**
+ * Reads the message of a transcript entry when the entry can start a turn: a main-chain user entry
+ * that is not a tool result, a skill body (sourceToolUseID, turnCompanion) or a task notification.
+ * @param {any} entry The parsed transcript entry.
+ * @returns {{text: string, isMeta: boolean} | null} The message, or null when the entry cannot start a turn.
+ */
+const turnStartOf = (entry) => {
+  const content = entry?.message?.content;
+  if (entry?.type !== 'user' || entry.isSidechain === true) return null;
+  if (entry.sourceToolUseID !== undefined || entry.turnCompanion !== undefined) return null;
+  if (typeof content !== 'string' && !Array.isArray(content)) return null;
+  const blocks = Array.isArray(content) ? content : [];
+  if (blocks.some((block) => block?.type === 'tool_result')) return null;
+  const text = typeof content === 'string' ? content : blocks.map((block) => (block?.type === 'text' ? String(block.text ?? '') : '')).join('');
+  if (text.trimStart().startsWith('<task-notification>')) return null;
+  return { text, isMeta: entry.isMeta === true };
+};
+
+/**
+ * Finds the user message that started the current turn in a transcript tail: the latest main-chain
+ * user entry that is not a tool result, a skill body (sourceToolUseID, turnCompanion) or a task
+ * notification. A scheduled wake-up is such an entry (a meta entry with a plain string).
+ * @param {string} text The tail text.
+ * @returns {{text: string, isMeta: boolean} | null} The message, or null when the turn start is not in the tail.
+ */
+const findTurnStart = (text) => {
+  const lines = text.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"type":"user"')) continue;
+    try {
+      const start = turnStartOf(JSON.parse(lines[i]));
+      if (start !== null) return start;
+    } catch {
+      // A cut or broken line is skipped.
+    }
+  }
+  return null;
+};
+
+/**
+ * Tells whether the current turn was started by the merge check wake-up: a meta entry whose prompt
+ * starts with {@link MERGE_CHECK_TAG}, or with the untagged text of jobs scheduled before the tag.
+ * Such a turn must only report and never start a handoff. A message the user typed is never a wake-up,
+ * even with the tag. Retries once with a larger tail when the turn start is not in the small one.
+ * @param {string} path The transcript JSONL path.
+ * @returns {boolean} True for a merge check turn; false for any other turn or when it cannot be told.
+ */
+const isMergeCheckTurn = (path) => {
+  const small = readTail(path, TAIL_BYTES);
+  let start = findTurnStart(small.text);
+  if (start === null && !small.whole) start = findTurnStart(readTail(path, LARGE_TAIL_BYTES).text);
+  if (!start?.isMeta) return false;
+  const prompt = start.text.trimStart();
+  return prompt.startsWith(MERGE_CHECK_TAG) || prompt.startsWith(OLD_MERGE_CHECK_PROMPT);
+};
+
+/**
  * Builds the path of the per-session state file in the temp directory.
  * @param {string} sessionId The session id.
  * @returns {string} The file path.
@@ -134,9 +192,12 @@ const saveState = (sessionId, state) => {
  * @param {number} tokens The context size.
  * @param {string} prompt The submitted prompt, for UserPromptSubmit.
  * @param {{warnTokens: number, stopTokens: number, repeatEveryTokens: number}} limits The limits.
+ * @param {() => boolean} isMergeCheck Tells whether the current turn is the merge check wake-up: over stopTokens
+ * it gets no stop hint, because the wake-up only reports and the handoff waits for a user message. Called
+ * only when the hint would otherwise be given.
  * @returns {object | null} The JSON output, or null when there is nothing to say.
  */
-const buildOutput = (event, sessionId, tokens, prompt, limits) => {
+const buildOutput = (event, sessionId, tokens, prompt, limits, isMergeCheck) => {
   const { warnTokens, stopTokens, repeatEveryTokens } = limits;
   const state = loadState(sessionId);
   if (tokens < warnTokens) {
@@ -155,7 +216,7 @@ const buildOutput = (event, sessionId, tokens, prompt, limits) => {
   }
   if (tokens >= stopTokens) {
     const step = Math.floor((tokens - stopTokens) / repeatEveryTokens);
-    if (event !== 'PostToolUse' || step <= state.lastStopStep) return null;
+    if (event !== 'PostToolUse' || step <= state.lastStopStep || isMergeCheck()) return null;
     saveState(sessionId, { warned: true, lastStopStep: step });
     return {
       hookSpecificOutput: {
@@ -181,7 +242,7 @@ try {
   if (!input?.agent_id && (event === 'UserPromptSubmit' || event === 'PostToolUse') && typeof input.transcript_path === 'string') {
     const tokens = readContextTokens(input.transcript_path);
     if (tokens !== null) {
-      const output = buildOutput(event, String(input.session_id ?? 'unknown'), tokens, String(input.prompt ?? ''), loadConfig());
+      const output = buildOutput(event, String(input.session_id ?? 'unknown'), tokens, String(input.prompt ?? ''), loadConfig(), () => isMergeCheckTurn(input.transcript_path));
       if (output) process.stdout.write(JSON.stringify(output));
     }
   }
