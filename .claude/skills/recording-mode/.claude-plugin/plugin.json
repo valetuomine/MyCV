@@ -1,0 +1,9 @@
+{
+  "name": "recording-mode",
+  "version": "0.1.0",
+  "description": "MyCV: Recording Mode hides secrets, keys, e-mail addresses, user-name paths and tenant or client IDs on screen while recording or sharing the screen. It changes only what is drawn; Claude still reads and uses the real data. Off by default; switch it with /recording-mode.",
+  "author": {
+    "name": "MyCV"
+  },
+  "types": "./types/index.d.ts"
+}

@@ -1,0 +1,14 @@
+{
+  "mask": "[peitetty: {name}]",
+  "patterns": [
+    { "name": "avain", "regex": "\\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}" },
+    { "name": "github-token", "regex": "\\bgh[pousr]_[A-Za-z0-9]{20,}" },
+    { "name": "aws-avain", "regex": "\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b" },
+    { "name": "jwt", "regex": "\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}" },
+    { "name": "authorization", "regex": "\\b(?:Basic|Bearer)\\s+[A-Za-z0-9+/=._-]{16,}" },
+    { "name": "salaisuus", "regex": "(\\b(?:password|passwd|secret|token|api[_-]?key|client[_-]?secret|pat)[\"']?\\s*[:=]\\s*[\"']?)[^\\s\"',;]{8,}", "flags": "i", "keep": 1 },
+    { "name": "sahkoposti", "regex": "\\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){0,5}\\.[A-Za-z]{2,24}\\b" },
+    { "name": "kayttajapolku", "regex": "((?:[A-Za-z]:)?[\\\\/]{1,4}(?:Users|home)[\\\\/]{1,4})[^\\\\/\\s\"'\\[]{1,64}", "keep": 1 },
+    { "name": "tunniste", "regex": "\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", "flags": "i" }
+  ]
+}

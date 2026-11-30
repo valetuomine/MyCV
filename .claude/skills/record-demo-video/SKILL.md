@@ -32,6 +32,7 @@ This skill is written for Windows (`ffmpeg.exe`, `netstat`, `taskkill`). On anot
    ```
 
    `$S` is the scratchpad directory. The binary is `$S/ff/node_modules/ffmpeg-static/ffmpeg.exe`.
+4. Run `/recording-mode on` in the Claude chat before recording or sharing the screen (the `recording-mode` plugin), so keys, e-mail addresses and user-name paths in the transcript are masked on screen. It is off in every new session, and `/clear` and resume switch it off too, so run it again after them; `/recording-mode off` switches it off.
 
 ## Local scripts
 
