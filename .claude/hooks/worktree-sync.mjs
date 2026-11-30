@@ -4,8 +4,10 @@
 // reported to Claude as a short additional context; for the main checkout the note also gives the next step
 // (an up-to-date main and a new branch), because work starts there by default. The same note counts the local
 // branches whose upstream is gone and the worktrees on them: a hint for /clean-branches, never proof, and nothing
-// is deleted. An up-to-date checkout without such branches prints nothing. Run by session-start.mjs, which starts
-// the code graph hook only after this one has ended.
+// is deleted. The main checkout note also reports a missing sync schedule (the Windows scheduled task is not
+// registered, or the sync log is missing or stale), even on an up-to-date main. An up-to-date checkout without such
+// branches or a schedule problem prints nothing. Run by session-start.mjs, which starts the code graph hook only
+// after this one has ended.
 // The hook never fails a session start: a network error or any other failure ends it silently with exit code 0.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -14,6 +16,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MAX_LOG_LINE_CHARS = 300;
+const SYNC_TASK_NAME = "MyCV sync main checkout";
+const TASK_QUERY_TIMEOUT_MS = 5_000;
 
 /** Age in hours after which the sync log counts as stale: several runs of the registered schedule (hooks.md) were missed. */
 const STALE_LOG_HOURS = 1;
@@ -175,18 +179,61 @@ const lastSyncLogLine = () => {
 };
 
 /**
- * Tells whether the sync script's last log line is too old for the registered schedule. The script logs one line per
- * run, so an old last line means the schedule is not set or has stopped, or the machine was off. Only used inside the
- * main-checkout note, so it shows only together with another main-checkout problem.
- * @param {string} line - The last log line, starting with an ISO timestamp.
- * @returns {string} A warning with the age in hours; empty when the line is recent or has no readable timestamp.
+ * Asks Windows whether the scheduled task of the sync script is registered. It lists the tasks (`schtasks /Query /FO CSV`)
+ * and looks for the task's name, so the answer does not depend on exit codes or the language of error messages. A
+ * failed or timed out query is an unknown result, never a missing task: only a successful listing without the name
+ * counts as missing.
+ * `SYNC_MAIN_TASK_STATE` (`registered`, `missing` or `unknown`) replaces the query in tests.
+ * @returns {"registered" | "missing" | "unknown"} The state of the task.
  */
-const staleLogWarning = (line) => {
-  const written = Date.parse(line.split(" ")[0]);
+const syncTaskState = () => {
+  const forced = process.env.SYNC_MAIN_TASK_STATE;
+  if (forced === "registered" || forced === "missing" || forced === "unknown") {
+    return forced;
+  }
+  if (process.platform !== "win32" || timeLeft() < MIN_COMMAND_MS) {
+    return "unknown";
+  }
+  try {
+    const listing = run(
+      "schtasks",
+      ["/Query", "/FO", "CSV", "/NH"],
+      TASK_QUERY_TIMEOUT_MS,
+    );
+    return listing.includes(`"\\${SYNC_TASK_NAME}"`) ? "registered" : "missing";
+  } catch {
+    return "unknown";
+  }
+};
+
+/**
+ * Tells whether the sync schedule can exist on this machine: the task is a Windows scheduled task, so an up-to-date
+ * main on another platform stays silent. `SYNC_MAIN_TASK_STATE` makes it apply anywhere, for the tests.
+ * @returns {boolean} True on Windows, or when the task state is faked.
+ */
+const scheduleApplies = () =>
+  process.platform === "win32" || Boolean(process.env.SYNC_MAIN_TASK_STATE);
+
+/**
+ * Finds the one reason why the sync schedule is missing or stopped, from the task and the log. The script logs one
+ * line per run, so an old last line means the schedule has stopped or the machine was off. Both the missing log and
+ * the stale log come from this one place, so a reason is never given twice.
+ * @param {string} last - The last log line, starting with an ISO timestamp; empty when the log is missing or empty.
+ * @returns {string} A reason that fits after "but "; empty when the schedule looks fine or cannot be told.
+ */
+const scheduleProblem = (last) => {
+  const pointer = `(see the "Main checkout sync (scheduled)" section of .claude/rules/hooks.md)`;
+  if (syncTaskState() === "missing") {
+    return `the scheduled task '${SYNC_TASK_NAME}' is not registered, so nothing keeps the main checkout on main in the background (the command is in the "Main checkout sync (scheduled)" section of .claude/rules/hooks.md; registering it is a local, persistent setting, so ask the user first).`;
+  }
+  if (!last) {
+    return `the sync script's log was not found or is empty, so the script may not have run: the schedule may not be set ${pointer}.`;
+  }
+  const written = Date.parse(last.split(" ")[0]);
   if (Number.isNaN(written)) return "";
   const hours = (Date.now() - written) / 3_600_000;
   return hours > STALE_LOG_HOURS
-    ? ` That line is ${Math.floor(hours)} h old: the script logs one line per run, so the schedule is probably not set or has stopped, or the machine was off (see hooks.md); until it runs, a detached HEAD or a stray branch stays as it is.`
+    ? `the last line of the sync script's log is ${Math.floor(hours)} h old ("${last}"), so the schedule has probably stopped or the machine was off ${pointer}.`
     : "";
 };
 
@@ -214,7 +261,7 @@ const mainCheckoutNextStep = (branch) => {
  * Builds the note for the main checkout, which the hook never changes.
  * @param {number} behind - Number of commits that HEAD is behind origin/main.
  * @param {string} branch - The current branch, empty on a detached HEAD.
- * @returns {string} The note; empty when the checkout is on main and up to date.
+ * @returns {string} The note; empty when the checkout is on main and up to date and the schedule looks fine.
  */
 const reportMainCheckout = (behind, branch) => {
   const problems = [
@@ -223,11 +270,15 @@ const reportMainCheckout = (behind, branch) => {
       : `is on ${describeBranch(branch)}, not ${MAIN_BRANCH}`,
     behind > 0 ? `is ${behind} commit(s) behind origin/main` : "",
   ].filter(Boolean);
-  if (problems.length === 0) return "";
   const last = lastSyncLogLine();
-  const why = last
-    ? `The last line of the sync script's log: "${last}".${staleLogWarning(last)}`
-    : "The sync script's log was not found or is empty, so the script may not have run: the schedule may not be set (see hooks.md).";
+  const schedule = scheduleProblem(last);
+  if (problems.length === 0) {
+    return schedule && scheduleApplies()
+      ? `Worktree sync: the main checkout is on ${MAIN_BRANCH} and up to date, but ${schedule}`
+      : "";
+  }
+  let why = last ? `The last line of the sync script's log: "${last}".` : "";
+  if (schedule) why = `Sync schedule: ${schedule}`;
   let sync =
     "The hook does not change the main checkout, and the sync-main-checkout.mjs script leaves a feature branch alone until the checkout is back on main (see hooks.md).";
   if (branch === MAIN_BRANCH) {
