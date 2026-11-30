@@ -1,0 +1,8 @@
+{
+  "name": "helper-desk",
+  "version": "0.1.0",
+  "description": "MyCV: a row above the prompt that shows the subagents (browser checks, code reviews) while they run and their last words when they finish, on every surface but the terminal.",
+  "author": {
+    "name": "MyCV"
+  }
+}
