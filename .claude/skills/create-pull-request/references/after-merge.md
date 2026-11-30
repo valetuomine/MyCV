@@ -63,7 +63,7 @@ When the session sees the merge by the wake-up above, or the user says the pull 
 
 `/clean-branches` gets no advance approval for a branch. At the time of the merge the user cannot know what the folder holds later, the removal cannot be undone, and `git worktree remove` also deletes the ignored files (`.env.local`, `.playwright-mcp/`, `graphify-out/`), which the skill lists in its table before it asks.
 
-Old worktrees and branches of merged work pile up. Run `/clean-branches` after a merge, and whenever the session start hint reports leftovers or the user asks: it checks each pull request with `repo_pull_request` (squash merges mean the branch never shows as merged into `origin/main`), compares the branch tip with `lastMergeSourceCommit`, and deletes only after the user agrees. Do not use `clean_up_worktrees` for this, and do not delete folders by hand, except an empty leftover folder after `git worktree list` no longer shows it.
+Old worktrees and branches of merged work pile up. Run `/clean-branches` after a merge, and whenever the session start hint reports leftovers or the user asks: it checks each pull request with `repo_pull_request` (squash merges mean the branch never shows as merged into `origin/main`), compares the branch tip with `lastMergeSourceCommit`, also finds never pushed branches with nothing `origin/main` lacks and work that reached `main` by another route, lists branches over 30 days old in a table of their own, and deletes only after the user agrees. Do not use `clean_up_worktrees` for this, and do not delete folders by hand, except an empty leftover folder after `git worktree list` no longer shows it.
 
 ## Record The Actual Usage
 
