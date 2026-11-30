@@ -13,6 +13,7 @@ import {
   needsBranch,
   findWorkItem,
   formatEstimate,
+  isChildSessionReport,
   isShellTool,
   kilo,
   operationDirectory,
@@ -212,16 +213,27 @@ const warnCold = async ($: EngineInterface) => {
   }
 }
 
+/** Removes the trailing `/` and `\` separators of a path, with a loop because a `[/\\]+$` regular expression backtracks super-linearly. */
+const trimTrailingSeparators = (path: string): string => {
+  let end = path.length
+  while (end > 0 && (path[end - 1] === '/' || path[end - 1] === '\\')) end--
+  return path.slice(0, end)
+}
+
 /** The branch checked out in a directory, read from its `.git` (a folder, or a worktree's `gitdir:` file); undefined when unknown. */
 const currentBranch = async ($: EngineInterface, start: string): Promise<string | undefined> => {
-  let dir = start.replace(/[/\\]+$/, '')
+  let dir = trimTrailingSeparators(start)
   for (let depth = 0; depth < 8 && dir !== ''; depth++) {
     try {
       let head: string
       try {
         head = await $.fs.read(`${dir}/.git/HEAD`)
       } catch {
-        const target = /^gitdir:\s*(.+)$/m.exec(await $.fs.read(`${dir}/.git`))?.[1]?.trim()
+        const target = (await $.fs.read(`${dir}/.git`))
+          .split(/\r?\n/)
+          .find((line) => line.startsWith('gitdir:'))
+          ?.slice('gitdir:'.length)
+          .trim()
         if (!target) throw new Error('not a git file')
         const gitDir = /^([A-Za-z]:|[/\\])/.test(target) ? target : `${dir}/${target}`
         head = await $.fs.read(`${gitDir}/HEAD`)
@@ -236,7 +248,7 @@ const currentBranch = async ($: EngineInterface, start: string): Promise<string 
 
 /** Whether a directory or one of its parents holds a `.git` folder or file, found with `$.fs` because `$.process` is documented for the CLI only. */
 const insideGitFolder = async ($: EngineInterface, start: string): Promise<boolean> => {
-  let dir = start.replace(/[/\\]+$/, '')
+  let dir = trimTrailingSeparators(start)
   for (let depth = 0; depth < 8 && dir !== ''; depth++) {
     try {
       await $.fs.read(`${dir}/.git/HEAD`)
@@ -381,7 +393,7 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    if (e.command || e.isMeta || e.text.trimStart().startsWith('/')) return next(e)
+    if (e.command || e.isMeta || e.text.trimStart().startsWith('/') || isChildSessionReport(e.text)) return next(e)
     const pass = async () => {
       await warnCold($)
       await startHint($, e.text)

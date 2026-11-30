@@ -9,7 +9,7 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { contextStopReason, contextWarning, kilo, parseContextLimits } from '../skills/usage-band/hooks/core.mjs';
+import { contextStopReason, contextWarning, isChildSessionReport, kilo, parseContextLimits } from '../skills/usage-band/hooks/core.mjs';
 
 const TAIL_BYTES = 256 * 1024;
 const LARGE_TAIL_BYTES = 4 * 1024 * 1024;
@@ -166,6 +166,18 @@ const isMergeCheckTurn = (path) => {
 };
 
 /**
+ * Tells whether the current turn was started by the report of a session this chat started
+ * ({@link isChildSessionReport}). Such a turn only reports where the work continues, so it gets no stop
+ * hint either. The report may arrive as a meta or a plain user entry, so `isMeta` is not required.
+ * @param {string} path The transcript JSONL path.
+ * @returns {boolean} True for a child session report turn; false for any other turn or when it cannot be told.
+ */
+const isChildReportTurn = (path) => {
+  const start = findInTranscript(path, findTurnStart);
+  return Boolean(start) && isChildSessionReport(start.text);
+};
+
+/**
  * Builds the path of the per-session state file in the temp directory, or in the folder of
  * CONTEXT_BUDGET_STATE_DIR when it is set.
  * @param {string} sessionId The session id.
@@ -212,8 +224,8 @@ const saveState = (sessionId, state) => {
  * @param {number} tokens The context size.
  * @param {string} prompt The submitted prompt, for UserPromptSubmit.
  * @param {{warnTokens: number, stopTokens: number, repeatEveryTokens: number}} limits The limits.
- * @param {() => boolean} isMergeCheck Tells whether the current turn is the merge check wake-up: over stopTokens
- * it gets no stop hint, because the wake-up only reports and the handoff waits for a user message. Called
+ * @param {() => boolean} isMergeCheck Tells whether the current turn only reports (the merge check wake-up or the
+ * report of a started session): over stopTokens it gets no stop hint, because the handoff waits for a user message. Called
  * only when the hint would otherwise be given.
  * @returns {object | null} The JSON output, or null when there is nothing to say.
  */
@@ -228,7 +240,7 @@ const buildOutput = (event, sessionId, tokens, prompt, limits, isMergeCheck) => 
     saveState(sessionId, { ...state, lastStopStep: -1 });
     state.lastStopStep = -1;
   }
-  if (tokens >= stopTokens && event === 'UserPromptSubmit' && !prompt.trimStart().startsWith('/')) {
+  if (tokens >= stopTokens && event === 'UserPromptSubmit' && !prompt.trimStart().startsWith('/') && !isChildSessionReport(prompt)) {
     return {
       decision: 'block',
       reason: contextStopReason(tokens, stopTokens),
@@ -262,7 +274,7 @@ try {
   if (!input?.agent_id && (event === 'UserPromptSubmit' || event === 'PostToolUse') && typeof input.transcript_path === 'string') {
     const tokens = readContextTokens(input.transcript_path);
     if (tokens !== null) {
-      const output = buildOutput(event, String(input.session_id ?? 'unknown'), tokens, String(input.prompt ?? ''), loadConfig(), () => isMergeCheckTurn(input.transcript_path));
+      const output = buildOutput(event, String(input.session_id ?? 'unknown'), tokens, String(input.prompt ?? ''), loadConfig(), () => isMergeCheckTurn(input.transcript_path) || isChildReportTurn(input.transcript_path));
       if (output) process.stdout.write(JSON.stringify(output));
     }
   }

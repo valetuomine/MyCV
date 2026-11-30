@@ -14,6 +14,7 @@ export declare const budgetWarning: (
 export declare const parseContextLimits: (raw: unknown) => ContextLimits
 export declare const kilo: (tokens: number) => string
 export declare const contextStopReason: (tokens: number, stopTokens: number) => string
+export declare const isChildSessionReport: (text: string) => boolean
 export declare const contextWarning: (tokens: number, stopTokens: number) => string
 
 export type WorkItemRef = { label: string; id: string }

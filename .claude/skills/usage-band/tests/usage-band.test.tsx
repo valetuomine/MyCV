@@ -9,6 +9,7 @@ import {
   checkGitOperation,
   findGitOperations,
   isAzureUrl,
+  isChildSessionReport,
   operationDirectory,
   findWorkItem,
   formatEstimate,
@@ -218,6 +219,47 @@ describe('the context budget', () => {
     await desktop.clock.advance(200)
     expect(desktop.commands).toEqual(['handoff'])
     expect(await $.prompt.submit(typed('/compact'))).toEqual({ text: '/compact' })
+  })
+})
+
+describe('isChildSessionReport', () => {
+  const cases: [string, string, boolean][] = [
+    ['a reminder naming the started session', '<system-reminder>\nThe session "A" you started (local_a-1) done', true],
+    ['leading whitespace', '  \n<system-reminder>\nThe session "A" you started (local_a-1)', true],
+    ['the side-sessions event', '<side-sessions-event>x', true],
+    ['the words in the middle', 'hi <system-reminder>\nThe session "A" you started (local_a-1)', false],
+    ['a reminder without the session sentence', '<system-reminder>\nOther', false],
+    ['the sentence outside the window', `<system-reminder>${' '.repeat(700)}The session "A" you started (local_a-1)`, false],
+  ]
+  for (const [name, text, expected] of cases) {
+    test(name, () => {
+      expect(isChildSessionReport(text)).toBe(expected)
+    })
+  }
+})
+
+describe('the report of a child session over stopTokens', () => {
+  test('is let through and starts no /handoff', async ($, on) => {
+    const desktop = await engine(on, ['desktop'], 210_000)
+    const text = '<system-reminder>\nThe session "US-249: PR" you started (local_083888e5-3d7d-4e98-937f-539bb2e4aba6) finished a turn.'
+    expect(await $.prompt.submit(typed(text))).toEqual({ text })
+    await desktop.clock.advance(200)
+    expect(desktop.commands).toEqual([])
+  })
+
+  test('lets the side-sessions event through too', async ($, on) => {
+    await engine(on, ['desktop'], 210_000)
+    const text = '<side-sessions-event>\nfinished'
+    expect(await $.prompt.submit(typed(text))).toEqual({ text })
+  })
+
+  test('still drops an ordinary message and one that only quotes the words, and starts /handoff', async ($, on) => {
+    const desktop = await engine(on, ['desktop'], 210_000)
+    const quote = 'The session "x" you started (local_1) finished a turn'
+    expect(await $.prompt.submit(typed(quote))).toEqual({ drop: expect.stringContaining('Konteksti on 210k') })
+    expect(await $.prompt.submit(typed('<system-reminder>\nOther text'))).toEqual({ drop: expect.stringContaining('Konteksti on 210k') })
+    await desktop.clock.advance(200)
+    expect(desktop.commands).toEqual(['handoff'])
   })
 })
 
@@ -713,6 +755,35 @@ describe('the Never guard as a tool.call hook', () => {
     expect(await run('git -C /feat commit -m x')).toBeUndefined()
     expect(await run('cd /feat && git commit -m x')).toBeUndefined()
     expect(await run('git switch -c feat/y && git commit -m x')).toBeUndefined()
+  })
+
+  test('ignores trailing separators of the directory and a CRLF gitdir file', async ($, on) => {
+    await engine(on, ['desktop'], 1000, 22, {
+      '/repo/.git/HEAD': 'ref: refs/heads/main\n',
+      '/wt/.git': 'gitdir: /repo/.git/worktrees/wt\r\n',
+      '/repo/.git/worktrees/wt/HEAD': 'ref: refs/heads/main\n',
+    })
+    on('env.get', () => ({ value: undefined }))
+    on('session.cwd', () => ({ value: '/repo//' }))
+    on('tool.call', () => ({ result: 'ran' as never }))
+    const run = async (command: string) => (await $.tool.call({ tool: 'Bash', command })).deny
+    expect(await run('git commit -m x')).toContain('commit directly to main')
+    expect(await run('cd /wt/ && git commit -m x')).toContain('commit directly to main')
+  })
+
+  test('skips a comment line in a gitdir file and treats a file without gitdir as not a git folder', async ($, on) => {
+    await engine(on, ['desktop'], 1000, 22, {
+      '/repo/.git/HEAD': 'ref: refs/heads/main\n',
+      '/wt/.git': '# note\ngitdir: /repo/.git/worktrees/wt\n',
+      '/repo/.git/worktrees/wt/HEAD': 'ref: refs/heads/main\n',
+      '/odd/.git': 'nothing useful\n',
+    })
+    on('env.get', () => ({ value: undefined }))
+    on('session.cwd', () => ({ value: '/repo' }))
+    on('tool.call', () => ({ result: 'ran' as never }))
+    const run = async (command: string) => (await $.tool.call({ tool: 'Bash', command })).deny
+    expect(await run('cd /wt && git commit -m x')).toContain('commit directly to main')
+    expect(await run('git -C /odd commit -m x')).toBeUndefined()
   })
 })
 

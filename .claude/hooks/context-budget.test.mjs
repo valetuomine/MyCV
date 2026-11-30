@@ -150,6 +150,54 @@ describe("context-budget over stopTokens, other cases", () => {
   });
 });
 
+describe("context-budget report of a child session", () => {
+  const report = (prompt) => {
+    const transcript = join(dir, "t.jsonl");
+    writeFileSync(transcript, assistantLine(OVER_STOP) + "\n");
+    const out = execFileSync(process.execPath, [hookPath], {
+      encoding: "utf8",
+      env: hookEnv(),
+      input: JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: sessionId, transcript_path: transcript, prompt }),
+    });
+    return out ? JSON.parse(out) : null;
+  };
+
+  const REPORT = '<system-reminder>\nThe session "US-249: PR" you started (local_083888e5-3d7d-4e98-937f-539bb2e4aba6) finished a turn.';
+
+  test("a turn that a session report started gets no stop hint, a plain user turn does", () => {
+    for (const start of [REPORT, "<side-sessions-event>\nfinished"]) {
+      for (const extra of [{}, { isMeta: true }]) {
+        assert.equal(run("PostToolUse", [userLine(start, extra), assistantLine(OVER_STOP), toolResultWith("ok"), assistantLine(OVER_STOP)]), null);
+      }
+    }
+    assert.notEqual(run("PostToolUse", [userLine("jatka"), assistantLine(OVER_STOP), toolResultWith("ok"), assistantLine(OVER_STOP)]), null);
+  });
+
+  test("the side-sessions event is not blocked", () => {
+    assert.equal(report("<side-sessions-event>\nfinished"), null);
+  });
+
+  test("only a prompt that starts with the reminder and names the session passes", () => {
+    const blocked = [
+      '<system-reminder>\nSomething else entirely.',
+      `<system-reminder>\n${" ".repeat(700)}The session "x" you started (local_1) finished a turn.`,
+      `Look at this: ${REPORT}`,
+      "<system-reminder>\nThe session you started (local_1) finished a turn.",
+    ];
+    for (const prompt of blocked) assert.equal(report(prompt).decision, "block", prompt);
+    assert.equal(report(`  \n${REPORT}`), null);
+  });
+
+  test("the report of a session the chat started is not blocked", () => {
+    const prompt = '<system-reminder>\nThe session "US-249: PR" you started (local_083888e5-3d7d-4e98-937f-539bb2e4aba6) finished a turn.';
+    assert.equal(report(prompt), null);
+  });
+
+  test("a user message that only quotes the words is still blocked", () => {
+    assert.equal(report('The session "x" you started (local_1) finished a turn').decision, "block");
+  });
+});
+
 describe("context-budget test isolation", () => {
   test("the state file goes to CONTEXT_BUDGET_STATE_DIR", () => {
     run("PostToolUse", [assistantLine(UNDER_STOP)]);

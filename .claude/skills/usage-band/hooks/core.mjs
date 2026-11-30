@@ -115,6 +115,22 @@ export const contextStopReason = (tokens, stopTokens) =>
   `Konteksti on ${kilo(tokens)} tokenia (raja ${kilo(stopTokens)}). Aja /handoff ja jatka työtä uudessa chatissa annetulla aloitusviestillä. /-komennot (/handoff, /compact, /clear) sallitaan.`;
 
 /**
+ * Tells whether a prompt is the report of a session this chat started (a handoff's new session or any child
+ * session): the app delivers it as a `<system-reminder>` that names the session "you started (local_...)"
+ * or as a `<side-sessions-event>`. Such a message is not the user's: over stopTokens it must neither be blocked
+ * nor start another `/handoff`, because it only reports where the work continues. The `<side-sessions-event>`
+ * form is accepted on its tag alone: the app's payload is not known to carry a session id, so a user message
+ * that starts with that tag also passes the stop (accepted, as the user can run `/handoff` anyway).
+ * @param {string} text The prompt text.
+ * @returns {boolean} True for a child session report.
+ */
+export const isChildSessionReport = (text) => {
+  const start = text.trimStart();
+  if (start.startsWith('<side-sessions-event>')) return true;
+  return start.startsWith('<system-reminder>') && /\bThe session "[^"\n]*" you started \(local_[\w-]+\)/.test(start.slice(0, 600));
+};
+
+/**
  * Builds the warning shown once over warnTokens.
  * @param {number} tokens The context size.
  * @param {number} stopTokens The stop limit.
