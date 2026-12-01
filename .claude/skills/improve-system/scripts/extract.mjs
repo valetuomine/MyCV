@@ -498,6 +498,27 @@ const feedbackEntries = (session) => {
 };
 
 /**
+ * Adds one typed message to the group of a similar earlier prompt, or starts a new group. Texts of an unusual length or with too few words are left out.
+ * @param {object[]} groups The groups so far, changed in place.
+ * @param {string} sessionId The id of the session that holds the message.
+ * @param {{text: string, at: string}} message The message.
+ */
+const addPrompt = (groups, sessionId, message) => {
+  const typed = typedPart(message.text).trim();
+  if (typed.length < 8 || typed.length > 600) return;
+  const words = promptWords(typed);
+  if (words.size < 2) return;
+  const group = groups.find((g) => similarity(g.words, words) >= 0.7);
+  if (group) {
+    group.count += 1;
+    group.sessions.add(sessionId);
+    group.dates.push(message.at);
+  } else {
+    groups.push({ words, text: excerpt(typed, 200), count: 1, sessions: new Set([sessionId]), dates: [message.at] });
+  }
+};
+
+/**
  * Groups similar short prompts that recur in more than one session.
  * @param {object[]} sessions The sessions.
  * @returns {object[]} The groups, most frequent first.
@@ -505,20 +526,7 @@ const feedbackEntries = (session) => {
 export const repeatedPrompts = (sessions) => {
   const groups = [];
   for (const session of sessions) {
-    for (const message of session.messages) {
-      const typed = typedPart(message.text).trim();
-      if (typed.length < 8 || typed.length > 600) continue;
-      const words = promptWords(typed);
-      if (words.size < 2) continue;
-      const group = groups.find((g) => similarity(g.words, words) >= 0.7);
-      if (group) {
-        group.count += 1;
-        group.sessions.add(session.id);
-        group.dates.push(message.at);
-      } else {
-        groups.push({ words, text: excerpt(typed, 200), count: 1, sessions: new Set([session.id]), dates: [message.at] });
-      }
-    }
+    for (const message of session.messages) addPrompt(groups, session.id, message);
   }
   return groups
     .filter((g) => g.sessions.size > 1)

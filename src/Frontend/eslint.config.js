@@ -89,6 +89,10 @@ export default defineConfig(
       "reactYouMightNotNeedAnEffect/no-initialize-state": "error",
     },
   },
+  /**
+   * Sonar rules of the frontend. `sonarjs/cognitive-complexity` stays at the plugin default 15 on purpose: the code has no findings at 15,
+   * but 8 functions sit at 13-15, so a lower limit would mean refactoring UI code. The hooks config (`eslint.hooks.config.js`) uses 12.
+   */
   {
     extends: [sonarjs.configs.recommended],
     files: ["**/*.{ts,tsx}"],
@@ -99,6 +103,7 @@ export default defineConfig(
       "unicorn/prefer-at": "error",
       "unicorn/prefer-math-trunc": "error",
       "unicorn/prefer-string-replace-all": "error",
+      "@typescript-eslint/prefer-optional-chain": "error",
     },
   },
   {

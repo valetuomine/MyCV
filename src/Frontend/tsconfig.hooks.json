@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "jsx": "preserve",
+    "checkJs": false,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2022",
+    "skipLibCheck": true
+  },
+  "exclude": ["../../.claude/**/*.d.mts"],
+  "include": [
+    "../../.claude/hooks/**/*",
+    "../../.claude/skills/usage-band/hooks/**/*",
+    "../../.claude/skills/recording-mode/hooks/**/*",
+    "../../.claude/skills/improve-system/scripts/**/*"
+  ]
+}

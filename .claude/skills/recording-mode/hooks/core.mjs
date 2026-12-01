@@ -9,20 +9,22 @@ const MAX_DEPTH = 8
  */
 export const parsePatterns = config => {
   const mask = typeof config?.mask === 'string' && config.mask !== '' ? config.mask : '[peitetty: {name}]'
-  const rules = []
-  for (const entry of Array.isArray(config?.patterns) ? config.patterns : []) {
-    if (typeof entry?.name !== 'string' || typeof entry?.regex !== 'string') continue
-    try {
-      const flags = typeof entry.flags === 'string' ? entry.flags.replaceAll(/[^imsu]/g, '') : ''
-      const regex = new RegExp(entry.regex, `${flags}g`)
-      const keep = Number.isInteger(entry.keep) && entry.keep > 0 ? entry.keep : 0
-      if (keep > new RegExp(`${regex.source}|`).exec('').length - 1) continue
-      rules.push({ name: entry.name, regex, keep })
-    } catch {
-      continue
-    }
+  const entries = Array.isArray(config?.patterns) ? config.patterns : []
+  return { mask, rules: entries.map(compileRule).filter(rule => rule !== null) }
+}
+
+/** Compiles one entry of the pattern list, or returns null for an entry that `parsePatterns` skips. */
+const compileRule = entry => {
+  if (typeof entry?.name !== 'string' || typeof entry?.regex !== 'string') return null
+  try {
+    const flags = typeof entry.flags === 'string' ? entry.flags.replaceAll(/[^imsu]/g, '') : ''
+    const regex = new RegExp(entry.regex, `${flags}g`)
+    const keep = Number.isInteger(entry.keep) && entry.keep > 0 ? entry.keep : 0
+    if (keep > new RegExp(`${regex.source}|`).exec('').length - 1) return null
+    return { name: entry.name, regex, keep }
+  } catch {
+    return null
   }
-  return { mask, rules }
 }
 
 /**

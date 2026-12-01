@@ -108,6 +108,23 @@ const moveLooseFile = (entry, target, sinceMs) => {
 };
 
 /**
+ * Moves one loose root file and tells what happened to it.
+ * @param {string} entry The entry name in the root.
+ * @param {string} destination The ticket's folder.
+ * @param {number} sinceMs The earliest modification time, in milliseconds, that is moved.
+ * @returns {'moved' | 'skipped' | 'ignored'} The result.
+ */
+const moveOrCount = (entry, destination, sinceMs) => {
+  try {
+    return moveLooseFile(entry, destination, sinceMs);
+  } catch (error) {
+    // A file that cannot be moved, for example one that the browser still holds open, counts as skipped;
+    // an entry that vanished meanwhile is not worth a note.
+    return error.code === 'ENOENT' ? 'ignored' : 'skipped';
+  }
+};
+
+/**
  * Runs the --collect mode: moves the loose root files of the check into the ticket's folder.
  * @returns {number} Exit code: 0 when done, 1 for an invalid id or time or a failure.
  */
@@ -121,17 +138,7 @@ const runCollect = () => {
   const counts = { moved: 0, skipped: 0, ignored: 0 };
   try {
     if (lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) {
-      for (const entry of readdirSync(root)) {
-        let result = 'skipped';
-        try {
-          result = moveLooseFile(entry, join(root, ticket), sinceMs);
-        } catch (error) {
-          // A file that cannot be moved, for example one that the browser still holds open, counts as skipped;
-          // an entry that vanished meanwhile is not worth a note.
-          if (error.code === 'ENOENT') result = 'ignored';
-        }
-        counts[result]++;
-      }
+      for (const entry of readdirSync(root)) counts[moveOrCount(entry, join(root, ticket), sinceMs)]++;
     }
   } catch (error) {
     console.error(`Collecting failed: ${error.message}`);

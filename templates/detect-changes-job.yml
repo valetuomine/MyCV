@@ -21,7 +21,7 @@ jobs:
   # The Markdown check is detected apart from the other two, so a Markdown file under src/ also
   # runs that area's checks.
   # The .mjs and .tsx folders of the frontend case below are the folders that the "lint:hooks" script of
-  # src/Frontend/package.json lints; change them together.
+  # src/Frontend/package.json lints and that src/Frontend/tsconfig.hooks.json includes; change them together.
   - bash: |
       set -euo pipefail
 

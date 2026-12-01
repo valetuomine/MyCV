@@ -397,7 +397,7 @@ const quotedStep = (char, next, quote, powershell) => {
  * @returns {{kind: 'quote' | 'skip' | 'add' | 'end' | 'space', add?: string, skip?: number}} What the character does.
  */
 const unquotedStep = (text, i, powershell) => {
-  const char = text[i];
+  const char = text.charAt(i);
   const next = text[i + 1];
   if (char === '"' || char === "'") return { kind: 'quote' };
   if (char === (powershell ? '`' : '\\') && /^\r?\n/.test(text.slice(i + 1, i + 3))) {
@@ -746,6 +746,19 @@ const nestedOperations = (items, depth, dirs) =>
   depth >= MAX_NESTING ? [] : items.flatMap((item) => findGitOperations(item.text, item.tool, depth + 1, dirs));
 
 /**
+ * Parses the arguments of a `git` call and records the operation, if it is one that matters.
+ * @param {GitOperation[]} operations The operations so far, changed in place.
+ * @param {Map<string, {target: string | null, sure: boolean}>} switched The branch switches seen in this command.
+ * @param {string[]} args The words after `git`.
+ * @param {string[]} dirs The directories of the call.
+ * @param {boolean} chained True when the command follows another with `&&` or `;`.
+ */
+const addParsedGit = (operations, switched, args, dirs, chained) => {
+  const operation = parseGit(args, dirs);
+  if (operation) addOperation(operations, switched, operation, chained);
+};
+
+/**
  * Finds the git operations in a shell command that the Never rules care about: `git push`, `git commit`, `git add`
  * and the branch changes (`switch`, `checkout`) that tell which branch a later commit lands on, also behind `cd`, `-C`,
  * environment assignments, `sudo`, `timeout`, `xargs`, `wsl` and similar prefixes, in `&&`/`;`/`|` chains and in the
@@ -766,14 +779,10 @@ export const findGitOperations = (command, tool = 'Bash', depth = 0, inherited =
   for (const { words, chained } of commands) {
     if (!chained) unchain(switched);
     const start = commandStart(words);
-    const name = words[start] === undefined ? '' : baseName(words[start]);
+    const name = baseName(words[start] ?? '');
     const target = DIRECTORY_COMMANDS.has(name) ? directoryTarget(words.slice(start + 1)) : undefined;
-    if (target !== undefined) {
-      dirs = [...dirs, target];
-    } else if (name === 'git') {
-      const operation = parseGit(words.slice(start + 1), dirs);
-      if (operation) addOperation(operations, switched, operation, chained);
-    }
+    if (target !== undefined) dirs = [...dirs, target];
+    else if (name === 'git') addParsedGit(operations, switched, words.slice(start + 1), dirs, chained);
     const nested = nestedCommand(words, start, name);
     if (nested) operations.push(...nestedOperations([nested], depth, dirs));
   }
