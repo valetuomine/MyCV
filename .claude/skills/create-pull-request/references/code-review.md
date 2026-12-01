@@ -20,7 +20,7 @@ When `graphify-out/graph.json` exists (the session start hook refreshes it, `.cl
 
 Read the work item yourself and copy its acceptance criteria (`Valmis, kun`) and `Toteutusohje` into the review prompt. The subagent may not load the Azure DevOps tools, and without them it would silently skip that part of the review.
 
-Run the review in a fresh-context subagent (`Agent`, `subagent_type: general-purpose`), because the session that wrote the code is blind to its own assumptions. Pick its `model` and `effort` from the work item's size class (see `references/estimate.md` in `write-user-story`) and pass both to `Agent`:
+Run the review in a fresh-context subagent (`Agent`, `subagent_type: qa`, or `general-purpose` when `qa` is not in the agent list, see *Delegation* in `CLAUDE.md`), because the session that wrote the code is blind to its own assumptions. Pick its `model` and `effort` from the work item's size class (see `references/estimate.md` in `write-user-story`) and pass both to `Agent`:
 
 | Size | `model` | `effort` | Why |
 | --- | --- | --- | --- |
@@ -57,7 +57,7 @@ A delta review looks only at what changed on top of code that was already review
 1. **Find the base.** On a follow-up push, it is `origin/<branch>`, so the delta also includes local commits that were not pushed yet. For a round of fixes in this chat, it is the review snapshot taken before the questions (*Wait For The Decision*), so the delta also includes the user's own edits.
 2. **Show the delta.** Run `git add -N <files>` on new untracked files, then `git diff <base> --stat` and `git diff <base>`. If the delta is empty, there is nothing to review: say so and continue.
 3. **Collect what the delta answers.** On a follow-up push, read the pull request's comment threads with `repo_pull_request_thread` (the active ones, and the ones closed since the last push) and copy each comment with its file and line. For a round in this chat, copy the user's comments, the files they edited themselves, and the findings they chose to fix. Also copy the work item's acceptance criteria (`Valmis, kun`) and `Toteutusohje`, for the Spec axis.
-4. **Run one review subagent** (`Agent`, `subagent_type: general-purpose`, in the background). Pick its `model` and `effort` from the size of the delta, not of the work item, with the table in *Run The Review*: a delta of a few files is XS or S (`sonnet`, `medium`). Paste the base and the diff commands into the prompt, and tell it to:
+4. **Run one review subagent** (`Agent`, `subagent_type: qa` or the `general-purpose` fallback as in *Run The Review*, in the background). Pick its `model` and `effort` from the size of the delta, not of the work item, with the table in *Run The Review*: a delta of a few files is XS or S (`sonnet`, `medium`). Paste the base and the diff commands into the prompt, and tell it to:
    - Review only the lines in the delta. Read the surrounding code only to judge them, and report a problem in unchanged code only when the delta causes it.
    - Check that each change does what the comment or finding it answers asked, and changes nothing else. The files the user edited themselves are intended changes: review them on their own merits, never as out of scope.
    - Run the Spec axis of *The Spec Axis* below only on the criteria and `Toteutus` steps that the delta touches, and return the Spec table with those rows only.
