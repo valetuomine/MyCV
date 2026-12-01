@@ -141,7 +141,7 @@ After the answer:
 
 1. **Look for the user's own edits.** Run `git diff <snapshot> --stat` (after `git add -N` on new untracked files) before changing any file. Every file it lists was edited by the user while the review waited: treat those edits as comments of the user's own, and keep them as they are unless the user says otherwise.
 2. **Fix** the chosen findings and the user's comments, and nothing else.
-3. **Run the checks** of `checks.md` again for the areas the fixes touched. A UI change gets its browser check from a browser subagent, for the views the fixes touched only (*Browser subagent* in [checks.md](checks.md)).
+3. **Run the checks** of `checks.md` again for the areas the fixes touched, in a `qa` subagent. A UI change gets its browser check from a browser subagent, for the views the fixes touched only (*Browser subagent* in [checks.md](checks.md)).
 4. **Review the fixes.**
    - When the round had comments or edits of the user's own, run a *Delta Review* above against the snapshot, then *Report The Findings* and *Wait For The Decision* again. Repeat until the user has no more comments and picks no more findings to fix.
    - When the round fixed only review findings, re-read the fixes in `git diff` and confirm each one addresses its finding and changes nothing else. Do not run another review.

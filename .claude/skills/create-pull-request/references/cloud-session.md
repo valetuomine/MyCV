@@ -49,9 +49,9 @@ git switch --track -c <branch> azure/<branch>
 
 ## Checks
 
-A cloud container starts clean, and tools can be missing. Run the checks of [checks.md](checks.md) for the areas the change touches, with these differences:
+A cloud container starts clean, and tools can be missing. Run the checks of [checks.md](checks.md) for the areas the change touches (in a `qa` subagent, or `general-purpose` when `qa` is missing, as *Delegation* in `CLAUDE.md` says), with these differences:
 
-- Run `npm --prefix src/Frontend ci` before the frontend checks, because the container has no `node_modules`.
+- The `qa` subagent runs `npm --prefix src/Frontend ci` before the frontend checks, because the container has no `node_modules`.
 - If `dotnet`, `dotnet ef` or the `playwright` tools are missing, say so, list what was not run under *Huomioitavaa* in the reviewer comment, and never under *Tarkistukset*. The pipeline still runs the build and the tests.
 - The browser runs headless, so the user cannot sign in. Views that need a sign-in go under *Huomioitavaa*.
 - The container has no SQL Server, so views that need the API may not load. Check what does load, and list the rest under *Huomioitavaa*.

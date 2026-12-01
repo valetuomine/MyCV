@@ -21,8 +21,10 @@ When the user corrects how a step was done, update the skill or this file so the
 
 Work goes to a subagent in the `Agent` tool by this one rule, which the skills refer to instead of repeating it:
 
-- Use the named agent whose area fits the work when it is in the session's agent list, otherwise `general-purpose`: a cloud session or a fresh clone has no named agents, and a type that the session did not load (an agent file made after it started) is also unknown, so fall back when the call reports an unknown type. The plugin's `agent-office:*` agents are not these. The agents are `backend` (API, EF Core, backend tests), `frontend` (`src/Frontend`), `qa` (browser checks, e2e tests, code review) and `platform` (pipelines, skills, hooks, rules, `CLAUDE.md`).
-- The main session does a small change itself (one or two files), because a subagent costs a new context; the mechanical subagents of `references/checks.md` in `/create-pull-request` are the exception. It gives work to an agent when the work touches more than a couple of files or is review or a browser check, which always run in a fresh context.
+- Use the named agent whose area fits the work when it is in the session's agent list, otherwise `general-purpose`: a cloud session or a fresh clone has no named agents, and a type that the session did not load (an agent file made after it started) is also unknown, so fall back when the call reports an unknown type. The plugin's `agent-office:*` agents are not these. The agents are `backend` (API, EF Core, backend tests), `frontend` (`src/Frontend`), `qa` (browser checks, e2e tests, code review and the runs of *Checks*) and `platform` (pipelines, skills, hooks, rules, `CLAUDE.md`).
+- Lint fixes (ESLint, markdownlint, SonarLint findings and the lint configuration) always go to `platform`, whatever area the file is in, and not to the main session even when only one or two files change.
+- Test runs and the other checks of *Checks* below always run in a `qa` subagent, never in the main session, except the preparation of servers and saved sessions, which needs the user, and the subagent only reports (`references/checks.md` of `/create-pull-request`).
+- The main session does a small change itself (one or two files), because a subagent costs a new context; lint fixes and the mechanical subagents of `references/checks.md` in `/create-pull-request` are the exception. It gives work to an agent when the work touches more than a couple of files or is review or a browser check, which always run in a fresh context.
 - The main session runs two agents at the same time only when their parts are independent: neither needs the other's unfinished result and they touch different files, for example the backend endpoint and a frontend part that does not yet need it. Otherwise it does the work itself or gives all of it to one agent.
 - An agent never commits, pushes, opens a pull request or touches `main`. The main session ships the work with `/create-pull-request`.
 - `model` and `effort` are chosen in the `Agent` call, as the skill that starts the agent says; they override whatever an agent file sets.
@@ -65,7 +67,7 @@ The browser subagent and the code review report side notes in their own `Sivuhuo
 
 ## Checks
 
-The PR and `main` pipelines run these, but only for the areas a change touches (`templates/detect-changes-job.yml`). Run the ones for the areas you changed before pushing; `references/checks.md` of `/create-pull-request` says when each one applies:
+The PR and `main` pipelines run these, but only for the areas a change touches (`templates/detect-changes-job.yml`). Run the ones for the areas you changed before pushing, in a `qa` subagent (*Delegation*); `references/checks.md` of `/create-pull-request` says when each one applies:
 
 ```powershell
 dotnet build src/MyCV.sln --configuration Release
@@ -79,7 +81,7 @@ npx --yes markdownlint-cli2@0.24.0
 
 A warning is a failed check: fix it, or ask the user whether to add the rule to the ignore list.
 
-Format changed C# with `dotnet format` and changed frontend files with Prettier.
+Format changed C# with `dotnet format` and changed frontend files with Prettier. The `qa` run only checks them (`dotnet format --verify-no-changes`, `npm --prefix src/Frontend exec prettier -- --check <files>`), and the area's agent applies the formatting (*Delegation*).
 
 Check every frontend UI change in a real browser before pushing (*Browser checks* under *Tools*). Every work item checks its signed-in views as the Playwright test users, during the work and in `/create-pull-request`, never with the user's own accounts, and never types, reads or prints credentials. When a change touches sign-in or a signed-in view, also run `npm --prefix src/Frontend run e2e`, which needs the API and the test users' saved sessions. How the sessions renew, when the user is needed, the checklist and the e2e details are in `references/checks.md` of `/create-pull-request` (*Frontend*, *Frontend UI*, *Signed-in views* and *Browser subagent*).
 

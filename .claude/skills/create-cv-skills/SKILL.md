@@ -22,7 +22,7 @@ Use this workflow when adding or changing a MyCV resource endpoint or the fronte
 9. For frontend work tied to the endpoint, follow [frontend-patterns.md](references/frontend-patterns.md).
 10. Follow [verification.md](references/verification.md) before finishing.
 
-When the work has both a backend and a frontend part, the main session may give them to the `backend` and `frontend` agents by *Delegation* in `CLAUDE.md`: in parallel only when the frontend does not need the unfinished endpoint, otherwise it does the work itself or gives all of it to one agent. A small change stays in the main session. An agent that runs this skill does the work itself and does not delegate further.
+When the work has both a backend and a frontend part, the main session may give them to the `backend` and `frontend` agents by *Delegation* in `CLAUDE.md`: in parallel only when the frontend does not need the unfinished endpoint, otherwise it does the work itself or gives all of it to one agent. A small change stays in the main session, except lint fixes, which go to `platform`. An agent that runs this skill does the work itself and does not delegate further.
 
 ## Scope
 
