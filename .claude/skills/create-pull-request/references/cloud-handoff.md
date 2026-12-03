@@ -1,6 +1,6 @@
 # Cloud Handoff
 
-Part of the `create-pull-request` skill. This is the fallback route: a session in the `MyCV` cloud environment ships its own pull request, as [cloud-session.md](cloud-session.md) says. Read this file in two cases: a cloud session has finished code that it cannot push, because it runs in another environment or its push failed (the writing side), or the user brings such a patch to a local chat (the shipping side).
+Part of the `create-pull-request` skill. This is the fallback route: a session in the `MyCV` cloud environment ships its own pull request, as [cloud-session.md](cloud-session.md) says. Read this file in two cases: a cloud session has finished code that it cannot push, because it runs in another environment or its push failed (the writing side), or the user brings such a patch to a local chat (the shipping side). Such a session commits its code and publishes the patch of its own commits as a private artifact, because the container and its commits are discarded. The artifact is linked from the work item's discussion, or from the idea's `handoffUrl` when there is no work item.
 
 ## Writing Side: A Cloud Session That Finished Code
 

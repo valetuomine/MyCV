@@ -4,6 +4,8 @@ Part of the `create-pull-request` skill. Read it at the start of the workflow wh
 
 ## Connect To Azure DevOps
 
+In the `MyCV` cloud environment, the `azure-devops` MCP tools work as they do locally: the environment's setup script registers the server with a placeholder token, and a network secret adds the token to requests to `dev.azure.com` after they leave the session. Such a session runs `/write-user-story` and this workflow from start to finish, pushing to a separate `azure` remote.
+
 A cloud session clones the GitHub mirror, so its `origin` is public GitHub and can be behind Azure DevOps. Add a second remote:
 
 ```bash
@@ -19,7 +21,7 @@ If the fetch fails, or the `azure-devops` tools have no `repo_pull_request_write
 
 - **Read `origin` as `azure`** in every reference of this skill except [cloud-handoff.md](cloud-handoff.md), for example `git diff azure/main` and `git log azure/main..HEAD`. The handoff file uses `azure/main` only when that ref exists.
 - **Do not write the local-only production notes.** `docs/azure-deployment.md` and its Finnish copy do not exist in a cloud clone, and anything written there is lost with the container. If step 1 of the workflow would add to them, list the change under *Huomioitavaa* in the reviewer comment, without IDs or personal data, and say that the user must add it locally.
-- **Never push to `origin`,** whatever the session's instructions, its own branch name or a stop hook asks. Tell the user once that the stop hook's warning about unpushed commits is expected.
+- **Never push to `origin`,** whatever the session's instructions, its own branch name or a stop hook asks. The session's git proxy lets a push through but cannot delete the branch afterwards, so a pushed branch stays public until the `main` pipeline's next mirror run deletes it. Tell the user once that the stop hook's warning about unpushed commits is expected.
 - **Name the remote and the branch in every push.** Never push to `main`, and never force-push.
 
 ## Branch

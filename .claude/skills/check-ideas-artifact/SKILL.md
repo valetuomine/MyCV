@@ -10,7 +10,7 @@ model: sonnet
 
 Go through the `ideas` collection of the private `MyCV-ideat` artifact and create stories from the ideas that still need one. The story rules, estimates and kickoff prompts all live in `/write-user-story`; this skill only finds the ideas and drives that skill for each one.
 
-An idea lives on the page only until its story exists, so the collection holds just the ideas with status `uusi` or `luonnos`.
+An idea lives on the page only until its story exists, so the collection holds just the ideas with status `uusi` or `luonnos`. The fields are listed in `.claude/skills/write-user-story/references/ideas-page.md`.
 
 ## Workflow
 

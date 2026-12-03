@@ -29,7 +29,7 @@ Act as a product owner and technical analyst: clarify the goal, read the code be
 
 ## Ideas Page
 
-Ideas that were not ready to become stories, and drafts from cloud sessions that cannot reach Azure DevOps, wait in the `ideas` collection of the private `MyCV-ideat` artifact, as described in `CLAUDE.md` (*Ideas page*). Find its URL with the `Artifact` tool (`action: list`). Read and write the collection with the `ArtifactData` tool. This skill runs the same way in a local session and in a cloud session in the `MyCV` environment.
+Ideas that were not ready to become stories, and drafts from cloud sessions that cannot reach Azure DevOps, wait in the `ideas` collection of the private `MyCV-ideat` artifact. How to find it, its fields and its statuses are in [references/ideas-page.md](references/ideas-page.md): read it before reading or writing the collection. This skill runs the same way in a local session and in a cloud session in the `MyCV` environment.
 
 - **Before drafting**, list the collection (`action: list`, `collection: ideas`) and look for an idea that matches the request. When one matches, build the draft from its `title`, `descriptionHtml`, `parent`, `tags` and `tasks`, and show the draft for approval as usual.
 - **After creating the story**, once the story exists with its parent link, delete that idea (`action: delete`, with `if_version` from the list). The work item is the source of truth from then on, so the ideas page holds only ideas that still need a story. Never delete the idea before the story is created, and do not delete it when the story creation failed or the draft was saved as `luonnos`.

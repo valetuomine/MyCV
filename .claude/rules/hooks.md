@@ -7,11 +7,12 @@ paths:
   - ".claude/skills/recording-mode/**"
   - ".claude/plugin-types/**"
   - "src/Frontend/scripts/plugin-check.mjs"
+  - ".agent-office.json"
 ---
 
 # Hooks and status line
 
-Implementation notes for the hooks in `.claude/hooks/` and their registration in `.claude/settings.json`. `CLAUDE.md` (*Tools*) holds what each hook does for the user.
+Implementation notes for the hooks in `.claude/hooks/` and their registration in `.claude/settings.json`. What each hook does for the user is described here too; `CLAUDE.md` (*Tools*) keeps only what must hold from the start of a session.
 
 ## Weekly usage budget
 
@@ -164,6 +165,14 @@ It runs on Monday mornings, and `StartWhenAvailable` makes up a run that was mis
 ## Playwright folder cleanup
 
 `.claude/hooks/clean-playwright-mcp.mjs` (`SessionStart`, matcher `startup|resume`, `async` so it never delays the session start) deletes the files in the git-ignored `.playwright-mcp/` folder whose modification time is older than `retentionDays` (14 by default, set in `.claude/hooks/clean-playwright-mcp.json`; a missing file or bad value falls back to the default), then the folders left empty. Loose files directly in the root, which `@playwright/mcp` names and writes itself (`console-*.log`, `page-*.yml`), are deleted at the first session start after they are older than `looseFileRetentionHours` (1 by default, same file and same fallback; the hour protects the running check of a parallel chat), while files in the ticket folders keep `retentionDays`. With `--collect <US-id|Task-id> --since <ISO time>` the script instead moves the loose root files whose names start with `console-` or `page-` (what `@playwright/mcp` names itself, so a parallel chat's own files and files saved by hand stay) and that were modified at or after that time into `.playwright-mcp/<id>/` (created if needed), and prints `Moved <n> files to <id>`, with `, skipped <m>` when a file could not be moved (for example one that the browser still holds open) or the ticket folder already holds a file of that name. A missing `.playwright-mcp/` gives `Moved 0 files`. The id must be `US-<n>` or `Task-<n>`, otherwise it moves nothing and exits with 1, as it does when collecting fails; it skips subfolders and symbolic links and never overwrites an existing file. The browser subagent runs it at the end of every check (*Browser subagent* in `references/checks.md` of `/create-pull-request`). Retention is by age and not by work item state, because the state would need an Azure DevOps call. It never follows symbolic links, never touches anything outside `.playwright-mcp/`, in the cleanup mode prints nothing (except with `--report`) and does nothing on any failure. The scripts are linted, see *Linting the hooks*. Run it by hand with `node .claude/hooks/clean-playwright-mcp.mjs --report` to see how many files it deleted. Browser checks save their files in `.playwright-mcp/US-<id>/` or `.playwright-mcp/Task-<id>/` (*Screenshots* in `references/checks.md` of `/create-pull-request`).
+
+## Remote Control
+
+While the workstation is on, the user can drive a local session from the Claude app, with `/remote-control` in a running session or `claude remote-control` in the repository root to start new sessions from the phone. It has the full local toolset.
+
+## Agent Office
+
+A local 3D office that shows the subagents working, each as its own character, at `http://127.0.0.1:4777/premium/`. It is not one of this repository's hooks: the `agent-office` plugin's `SessionStart` hook starts its server, the models are generated with `node ~/.agent-office/premium/generator/gen_office.mjs`, and the global `my-office` skill holds the instructions. The office draws a subagent by its `subagent_type`, so the named agents of *Delegation* in `CLAUDE.md` get their own characters and `general-purpose` lands on a random one. The agent files in `.claude/agents/` and the team file `.agent-office.json` are local only (`.git/info/exclude`) and never go to the repository, so a cloud session or a fresh clone falls back to `general-purpose`.
 
 ## Linting the hooks
 

@@ -42,7 +42,7 @@ How the pipelines move the work items after the merge, what to do when they did 
 
 ## Cloud Handoff
 
-The handoff page is the fallback for a cloud session that cannot push: another environment, or a push that failed. Such a session publishes its patch on a private page (an artifact linked from the work item's discussion, or from an idea's `handoffUrl`), as `CLAUDE.md` says under *Cloud sessions*. How a cloud session makes the patch and posts the handoff comment, and how a local chat applies it, is in [references/cloud-handoff.md](references/cloud-handoff.md). Once the pull request is open, the branch and the pull request hold everything the page carried, so delete it:
+The handoff page is the fallback for a cloud session that cannot push: another environment, or a push that failed. Such a session publishes its patch on a private page (an artifact linked from the work item's discussion, or from an idea's `handoffUrl`). How a cloud session makes the patch and posts the handoff comment, and how a local chat applies it, is in [references/cloud-handoff.md](references/cloud-handoff.md). Once the pull request is open, the branch and the pull request hold everything the page carried, so delete it:
 
 - Delete it with the `Artifact` tool (`action: delete`, the page's `url`). The user confirms the delete.
 - If an idea on the ideas page still points to it in `handoffUrl`, remove that field with `ArtifactData` (`action: update`, `{"handoffUrl": {"__delete__": true}}`).
