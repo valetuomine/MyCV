@@ -120,8 +120,9 @@ With a fresh log and a registered or unknown task, an up-to-date `main` gets no 
 
 ```powershell
 $node = (Get-Command node).Source
+$pwsh = (Get-Command pwsh).Source
 $script = '<main checkout>\.claude\hooks\sync-main-checkout.mjs'
-$action = New-ScheduledTaskAction -Execute 'pwsh' -Argument "-NoProfile -WindowStyle Hidden -Command & '$node' '$script'" -WorkingDirectory '<main checkout>'
+$action = New-ScheduledTaskAction -Execute $pwsh -Argument "-NoProfile -WindowStyle Hidden -Command & '$node' '$script'" -WorkingDirectory '<main checkout>'
 $triggers = @(
   (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)),
   (New-ScheduledTaskTrigger -AtLogOn)
@@ -130,7 +131,7 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 Register-ScheduledTask -TaskName 'MyCV sync main checkout' -Action $action -Trigger $triggers -Settings $settings
 ```
 
-The settings let it run on battery power, make up a run that was missed while the machine was off, and skip a run while the previous one is still going. `$node` is the full path of `node`, because a scheduled task may not have the same `PATH` as a terminal. `pwsh` with `-WindowStyle Hidden` is there because a console program run directly (`node`) opens a visible window on every run; even so, a window may flash for a moment. The command has not been run as a scheduled task here, so check the log after the first run.
+The settings let it run on battery power, make up a run that was missed while the machine was off, and skip a run while the previous one is still going. `$node` and `$pwsh` are full paths, because a scheduled task may not have the same `PATH` as a terminal: a task that starts a bare `pwsh` can fail with result `0x80070002` (file not found) before the script runs, so nothing is logged. A PowerShell installed from the Microsoft Store may resolve to a versioned folder; if the task stops starting after an update, register it again. `pwsh` with `-WindowStyle Hidden` is there because a console program run directly (`node`) opens a visible window on every run; even so, a window may flash for a moment. The command has not been run as a scheduled task here, so check the log after the first run.
 
 Remove it with `Unregister-ScheduledTask -TaskName 'MyCV sync main checkout' -Confirm:$false`. The script file is read from the main checkout, so the first run uses whatever version that checkout has; update the checkout once by hand after this change is merged.
 
@@ -149,14 +150,15 @@ Remove it with `Unregister-ScheduledTask -TaskName 'MyCV sync main checkout' -Co
 
 ```powershell
 $node = (Get-Command node).Source
+$pwsh = (Get-Command pwsh).Source
 $script = '<main checkout>\.claude\hooks\improve-system-scheduled.mjs'
-$action = New-ScheduledTaskAction -Execute 'pwsh' -Argument "-NoProfile -WindowStyle Hidden -Command & '$node' '$script'" -WorkingDirectory '<main checkout>'
+$action = New-ScheduledTaskAction -Execute $pwsh -Argument "-NoProfile -WindowStyle Hidden -Command & '$node' '$script'" -WorkingDirectory '<main checkout>'
 $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At 8:00
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName 'MyCV improve system' -Action $action -Trigger $trigger -Settings $settings
 ```
 
-It runs on Monday mornings, and `StartWhenAvailable` makes up a run that was missed while the machine was off. `claude` must be on the `PATH` of the scheduled task and must be the native `claude.exe` (`where.exe claude`): the script starts it without a shell, so an npm `claude.cmd` shim cannot be started. If the log says it could not be started, give the full path of the `.exe` in `IMPROVE_SYSTEM_CLAUDE`. A timeout stops only the `claude` process, so MCP servers it started may stay running until they exit on their own. The command has not been run as a scheduled task here, so check the log after the first run. Remove it with `Unregister-ScheduledTask -TaskName 'MyCV improve system' -Confirm:$false`. The script file is read from the main checkout, so update the checkout once by hand after this change is merged.
+It runs on Monday mornings, and `StartWhenAvailable` makes up a run that was missed while the machine was off. `claude` must be on the `PATH` of the scheduled task and must be the native `claude.exe` (`where.exe claude`): the script starts it without a shell, so an npm `claude.cmd` shim cannot be started. If the log says it could not be started, give the full path of the `.exe` in `IMPROVE_SYSTEM_CLAUDE`. A timeout stops only the `claude` process, so MCP servers it started may stay running until they exit on their own. `$pwsh` is the full path for the same reason as in the main checkout sync. Check the log after the first scheduled run; when there is no new line after the run has ended (it can take 45 minutes), read `LastTaskResult` with `Get-ScheduledTaskInfo -TaskName 'MyCV improve system'`. Remove it with `Unregister-ScheduledTask -TaskName 'MyCV improve system' -Confirm:$false`. The script file is read from the main checkout, so update the checkout once by hand after this change is merged.
 
 ## Code graph at session start
 
