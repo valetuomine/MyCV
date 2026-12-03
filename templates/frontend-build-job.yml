@@ -36,6 +36,20 @@ jobs:
     displayName: Lint frontend
     workingDirectory: src/Frontend
 
+  # The plugins' editor types are git-ignored and written only by an interactive Claude Code session, so
+  # the script copies the committed snapshot in .claude/plugin-types into each plugin first (see .claude/rules/hooks.md).
+  - script: npm run check:plugin-types
+    displayName: Type-check skill plugins
+    workingDirectory: src/Frontend
+
+  # The script runs the Claude Code CLI version pinned in scripts/plugin-check.mjs through npx, so nothing is installed globally.
+  - script: npm run check:plugin-tests
+    displayName: Test skill plugins
+    workingDirectory: src/Frontend
+    env:
+      DISABLE_AUTOUPDATER: 1
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 1
+
   - script: npm run build
     displayName: Build frontend
     workingDirectory: src/Frontend

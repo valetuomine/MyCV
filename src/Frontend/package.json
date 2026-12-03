@@ -14,7 +14,9 @@
     "build": "tsc -b && vite build",
     "generate-types": "openapi-typescript http://localhost:5062/swagger/v1/swagger.json -o src/generated/openapi.ts",
     "lint": "eslint . --max-warnings 0 && npm run lint:hooks",
-    "lint:hooks": "cd ../.. && eslint -c src/Frontend/eslint.hooks.config.js --max-warnings 0 .claude/hooks .claude/skills/usage-band/hooks .claude/skills/recording-mode/hooks .claude/skills/improve-system/scripts",
+    "lint:hooks": "cd ../.. && eslint -c src/Frontend/eslint.hooks.config.js --max-warnings 0 .claude/hooks \".claude/skills/*/hooks/**\" \".claude/skills/*/tests/**\" .claude/skills/improve-system/scripts src/Frontend/scripts",
+    "check:plugin-types": "node scripts/plugin-check.mjs types",
+    "check:plugin-tests": "node scripts/plugin-check.mjs test",
     "e2e": "playwright test",
     "e2e:auth": "node e2e/record-sessions.ts",
     "preview": "vite preview"

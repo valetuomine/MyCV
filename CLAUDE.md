@@ -75,9 +75,13 @@ dotnet test src/MyCV.sln --configuration Release --no-build
 dotnet ef migrations has-pending-model-changes --project src/Backend/CV.DataAccess/CV.DataAccess.csproj --startup-project src/Backend/CV.WebApi/CV.WebApi.csproj
 npm --prefix src/Frontend audit --audit-level=high
 npm --prefix src/Frontend run lint
+npm --prefix src/Frontend run check:plugin-types
+npm --prefix src/Frontend run check:plugin-tests
 npm --prefix src/Frontend run build
 npx --yes markdownlint-cli2@0.24.0
 ```
+
+`lint` also covers the `.ts` and `.tsx` files in the `hooks` and `tests` folders of the skill plugins (`usage-band`, `helper-desk`, `recording-mode`), and the scripts in `src/Frontend/scripts`. `check:plugin-types` runs `tsc -p` over each plugin after copying the committed type snapshot `.claude/plugin-types/` into the plugin's git-ignored `.claude-plugin/types/`, and `check:plugin-tests` runs `claude plugin test` over each plugin (it runs the Claude Code version pinned in `src/Frontend/scripts/plugin-check.mjs` through `npx`). A change under `.claude/skills/*/hooks/`, `.claude/skills/*/tests/`, a plugin's `tsconfig.json`, `types/`, `.claude-plugin/plugin.json` or `.claude/plugin-types/` runs the frontend checks. How the snapshot is refreshed is in `.claude/rules/hooks.md` (*Plugin type snapshot and plugin checks*).
 
 A warning is a failed check: fix it, or ask the user whether to add the rule to the ignore list.
 

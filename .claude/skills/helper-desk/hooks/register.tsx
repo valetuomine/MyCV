@@ -74,7 +74,7 @@ function reset(): void {
  * @param generation - The generation that started this chain.
  */
 async function tick($: Engine, generation: number): Promise<void> {
-  let delay = IDLE_TICK_MS
+  let delay: number
 
   try {
     const changed = await refresh($)
@@ -86,7 +86,7 @@ async function tick($: Engine, generation: number): Promise<void> {
     const isBusy = desk.tracked.running.size > 0 || desk.tracked.finished.size > 0
 
     if (changed || isBusy) {
-      await $.ui.invalidate('ui.render')
+      $.ui.invalidate('ui.render')
     }
 
     delay = isBusy ? ACTIVE_TICK_MS : IDLE_TICK_MS

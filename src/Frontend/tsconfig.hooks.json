@@ -13,9 +13,12 @@
   },
   "exclude": ["../../.claude/**/*.d.mts"],
   "include": [
+    "scripts/**/*",
+    "../../.claude/plugin-types/*/index.d.ts",
     "../../.claude/hooks/**/*",
-    "../../.claude/skills/usage-band/hooks/**/*",
-    "../../.claude/skills/recording-mode/hooks/**/*",
+    "../../.claude/skills/*/hooks/**/*",
+    "../../.claude/skills/*/tests/**/*",
+    "../../.claude/skills/*/types/**/*",
     "../../.claude/skills/improve-system/scripts/**/*"
   ]
 }

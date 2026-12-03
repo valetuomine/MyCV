@@ -12,7 +12,7 @@ Run the same checks as the pull request pipeline for the areas the change touche
 | markdownlint | `.markdownlint-cli2.jsonc` |
 | .NET build and tests | `<NoWarn>` in `src/Directory.Build.props`, with a comment that gives the reason; Sonar findings fail the Release build too, so their rule IDs go there as well |
 
-The frontend `lint` script also lints the Node scripts and TSX plugin hooks in `.claude/hooks/`, `.claude/skills/usage-band/hooks/`, `.claude/skills/recording-mode/hooks/` and `.claude/skills/improve-system/scripts/` with the Sonar rules (`lint:hooks`, config `src/Frontend/eslint.hooks.config.js`). It uses `--max-warnings 0`, so one warning fails it and the PR pipeline. The warn-level rules in `eslint.config.js` stay at `warn`, so the editor still shows them.
+The frontend `lint` script also lints the Node scripts and the TypeScript plugin hooks and tests in `.claude/hooks/`, `.claude/skills/*/hooks/`, `.claude/skills/*/tests/`, `.claude/skills/improve-system/scripts/` and `src/Frontend/scripts/` with the Sonar rules (`lint:hooks`, config `src/Frontend/eslint.hooks.config.js`). It uses `--max-warnings 0`, so one warning fails it and the PR pipeline. The warn-level rules in `eslint.config.js` stay at `warn`, so the editor still shows them.
 
 **Mechanical Subagents:** a subagent whose whole task is exact and checkable may run on the cheapest model: `Agent` with `model: haiku` and no `effort` (Haiku's effort support is unverified). It fits only these jobs, and the main chat reads the result before using it:
 

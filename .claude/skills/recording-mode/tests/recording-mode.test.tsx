@@ -59,7 +59,7 @@ describe('masking text', () => {
   const masker = parsePatterns(CONFIG)
 
   test('hides a key, an e-mail address, a user-name path and a GUID, and keeps the rest', () => {
-    const text = `key ${FAKE_KEY} mail someone@example.com path C:\\Users\\someone\\repo tenant ${FAKE_GUID} end`
+    const text = String.raw`key ${FAKE_KEY} mail someone@example.com path C:\Users\someone\repo tenant ${FAKE_GUID} end`
     expect(maskText(text, masker)).toBe(
       'key [peitetty: avain] mail [peitetty: sahkoposti] path C:\\Users\\[peitetty: kayttajapolku]\\repo tenant [peitetty: tunniste] end',
     )

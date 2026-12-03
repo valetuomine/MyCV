@@ -20,8 +20,11 @@ jobs:
   # neither a pull request build nor a push to main (a manual run, for example), run every check.
   # The Markdown check is detected apart from the other two, so a Markdown file under src/ also
   # runs that area's checks.
-  # The .mjs and .tsx folders of the frontend case below are the folders that the "lint:hooks" script of
-  # src/Frontend/package.json lints and that src/Frontend/tsconfig.hooks.json includes; change them together.
+  # The .mjs, .ts and .tsx paths of the frontend case below match the folders that the "lint:hooks" script of
+  # src/Frontend/package.json lints (wildcards over the skills' hooks and tests folders) and that
+  # src/Frontend/tsconfig.hooks.json includes; change them together.
+  # The plugin files (hooks, tests, types, tsconfig.json, plugin.json and recording-mode's patterns.json, and the shared type snapshot in
+  # .claude/plugin-types) also run the plugin type and test checks of templates/frontend-build-job.yml.
   - bash: |
       set -euo pipefail
 
@@ -48,7 +51,7 @@ jobs:
             src/Backend/* | src/MyCV.sln | templates/dotnet-build-job.yml)
               backend=true
               ;;
-            src/Frontend/* | .claude/hooks/*.mjs | .claude/skills/usage-band/hooks/*.mjs | .claude/skills/usage-band/hooks/*.tsx | .claude/skills/recording-mode/hooks/*.mjs | .claude/skills/recording-mode/hooks/*.tsx | .claude/skills/improve-system/scripts/*.mjs | templates/frontend-build-job.yml | templates/frontend-build-jobs.yml | templates/pick-agent-job.yml)
+            src/Frontend/* | .claude/hooks/*.mjs | .claude/skills/*/hooks/* | .claude/skills/*/tests/* | .claude/skills/*/tsconfig.json | .claude/skills/*/types/* | .claude/skills/*/.claude-plugin/plugin.json | .claude/skills/recording-mode/patterns.json | .claude/plugin-types/* | .claude/skills/improve-system/scripts/*.mjs | templates/frontend-build-job.yml | templates/frontend-build-jobs.yml | templates/pick-agent-job.yml)
               frontend=true
               ;;
           esac

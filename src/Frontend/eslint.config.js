@@ -30,6 +30,7 @@ export default defineConfig(
       ...reactHooks.configs.recommended.rules,
       "@typescript-eslint/no-deprecated": "error",
       "no-await-in-loop": "error",
+      "@typescript-eslint/await-thenable": "error",
       "@typescript-eslint/no-base-to-string": "error",
       "@typescript-eslint/no-floating-promises": "error",
       "react-refresh/only-export-components": [
@@ -99,6 +100,7 @@ export default defineConfig(
     ignores: ["src/generated/**"],
     plugins: { unicorn },
     rules: {
+      "sonarjs/no-os-command-from-path": "error",
       "unicorn/numeric-separators-style": "error",
       "unicorn/prefer-at": "error",
       "unicorn/prefer-math-trunc": "error",
