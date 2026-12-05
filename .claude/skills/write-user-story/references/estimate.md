@@ -93,7 +93,9 @@ The writing chat saves tokens for the next chat too:
 
 ## Finding Small Stories And Tasks
 
-When the user asks for small stories or Tasks to work on, for example because their usage limit is running low, run this query with `wit_query` (`action: wiql`), and read the titles, tags and descriptions of the results with `wit_work_item` (`action: get_batch`):
+When the user asks for small stories or Tasks to work on, for example because their usage limit is running low, a `devops` subagent (*Delegation* in `CLAUDE.md`, with its `general-purpose` fallback) makes the listing, and the main session handles everything after it.
+
+**The subagent's part** (paste it into the prompt): run this query with `wit_query` (`action: wiql`), read the titles, tags and descriptions of the results with `wit_work_item` (`action: get_batch`) and return the list. It changes nothing.
 
 ```sql
 SELECT [System.Id] FROM WorkItems
@@ -106,5 +108,7 @@ ORDER BY [Microsoft.VSTS.Scheduling.Effort]
 
 - Raise the limit to `3` when the user also wants medium ones.
 - Tasks have `Effort` too, so the query lists stories and Tasks together. A Task with its own `Työmäärä` line but no `Effort` is not in the result, because an empty `Effort` never matches `<= 2`: find those with the same query without the `Effort` condition and read their size from the `Työmäärä` line.
-- Stories written before this estimate have no `Effort`. List them separately and offer to estimate them; with the user's approval, add the `Työmäärä` line, `Effort` and a `Tokenien säästö` part in one update each.
-- Show each story or Task with its ID, title, size, model and effort level, smallest first, and point to the kickoff prompt in its discussion.
+- Stories written before this estimate have no `Effort`: list them separately.
+- The list gives each story or Task with its ID, title, size, model and effort level, smallest first.
+
+**The main session's part:** show the list and point to the kickoff prompt in each discussion. Offer to estimate the stories without `Effort`; estimate them yourself, and with the user's approval add the `Työmäärä` line, `Effort` and a `Tokenien säästö` part in one update each.

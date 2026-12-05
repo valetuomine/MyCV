@@ -19,6 +19,7 @@ An idea lives on the page only until its story exists, so the collection holds j
 3. **Pick the ones that need a story.** See *Which Ideas Need A Story*. If the user named an idea in the arguments, use only that one.
 4. **Show the overview** before creating anything: a short table of the ideas that will become stories (title, status, tags) and the ones skipped with the reason. If nothing needs a story, say so and stop.
 5. **Create the stories one at a time**, following the `write-user-story` workflow from its step 2 (*Check the ideas page*) onward, with the idea as the starting point. Do not skip its duplicate check, code study, estimate or draft preview. The user approves each draft before anything is created, as in `write-user-story`.
+   - Run the duplicate searches of all picked ideas in one `devops` call before the first draft (step 4 of `write-user-story`, fallback as in *Delegation* in `CLAUDE.md`). Search again only for an idea whose topic changed.
    - An idea with status `luonnos` already holds a drafted story, usually from a cloud session that could not reach Azure DevOps. Start from its `descriptionHtml` and `tasks`, but still verify the parent, tags and estimate, and show the draft.
    - An idea with status `uusi` is raw: draft the story from its `title` and `summary`, and ask its open questions in the draft's `Avoimet kysymykset`.
    - If the user rejects or postpones a draft, leave that idea unchanged and move on.

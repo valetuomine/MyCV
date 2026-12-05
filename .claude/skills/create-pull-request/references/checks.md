@@ -18,7 +18,8 @@ The frontend `lint` script also lints the Node scripts and the TypeScript plugin
 
 - finding files, symbols or lines (a search with a stated pattern and a short list as the answer);
 - fixing an ESLint or markdownlint warning from the `qa` report, with the file, the line and the exact change in the prompt (by `platform`, `model: haiku`);
-- fixing a `dotnet format` or Prettier warning from the `qa` report, with the file, line and exact change in the prompt (the area's agent, `model: haiku`).
+- fixing a `dotnet format` or Prettier warning from the `qa` report, with the file, line and exact change in the prompt (the area's agent, `model: haiku`);
+- a `devops` write whose state move and text the prompt gives verbatim (*Delegation* in `CLAUDE.md`).
 
 Never use `haiku` for anything that judges or decides: the code review and its delta review (*Run The Review* in [code-review.md](code-review.md) keeps `sonnet` or `opus`), the browser subagent (`sonnet`, `medium`, see *Browser subagent* below), deciding whether a finding is a bug, or any change to behavior.
 
