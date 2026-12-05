@@ -123,15 +123,16 @@ $node = (Get-Command node).Source
 $conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
 $script = '<main checkout>\.claude\hooks\sync-main-checkout.mjs'
 $action = New-ScheduledTaskAction -Execute $conhost -Argument "--headless `"$node`" `"$script`"" -WorkingDirectory '<main checkout>'
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $triggers = @(
   (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)),
-  (New-ScheduledTaskTrigger -AtLogOn)
+  (New-ScheduledTaskTrigger -AtLogOn -User $me)
 )
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName 'MyCV sync main checkout' -Action $action -Trigger $triggers -Settings $settings
 ```
 
-The settings let it run on battery power, make up a run that was missed while the machine was off, and skip a run while the previous one is still going. `$node` and `$conhost` are full paths, because a scheduled task may not have the same `PATH` as a terminal. If `node` resolves to a versioned folder, a Node update can leave the path pointing nowhere: the task still starts, but the script does not run and nothing is logged, so register it again when the log stops after an update.
+The settings let it run on battery power, make up a run that was missed while the machine was off, and skip a run while the previous one is still going. `$node` and `$conhost` are full paths, because a scheduled task may not have the same `PATH` as a terminal. If `node` resolves to a versioned folder, a Node update can leave the path pointing nowhere: the task still starts, but the script does not run and nothing is logged, so register it again when the log stops after an update. The log-on trigger names the current user (`-User $me`) so that the command works in a PowerShell that is not run as administrator: without `-User` the trigger covers every user's log-on, and `Register-ScheduledTask` then failed with an access-denied error (2026-12-03). With `-User $me` the registration succeeded without elevation, and the log has since shown runs every 15 minutes that the task started on its own (checked 2026-12-06); a run started by the log-on trigger has not been confirmed separately.
 
 `conhost.exe --headless` runs the console without a window. A console program run directly (`node`) opens a visible window on every run, and `pwsh -WindowStyle Hidden` does not prevent it when Windows Terminal is the default terminal: an empty window stays open until the script ends. `conhost.exe --headless` returns 0 even when the script fails or Node cannot be started, so `LastTaskResult` does not show a failure and the log line is the only proof of a run; when none appears, run `& $node $script` by hand in a terminal to see the error. Microsoft does not document `--headless`, so a Windows update could change it. If the script stops running, the next session in the main checkout shows the note about a stale log once the last line is over an hour old; worktree sessions do not. To move an existing task to this action, run the lines above only up to `$action`, then `Set-ScheduledTask -TaskName 'MyCV sync main checkout' -Action $action`; its triggers and settings stay. Check the log after the first run.
 
