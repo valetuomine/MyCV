@@ -2,6 +2,8 @@
 
 Part of the `write-user-story` skill. Read it when the user gives a screenshot with the request.
 
+The `devops` agent attaches the image (*Delegation* in `CLAUDE.md`), in the call that creates the story (step 8 of `SKILL.md`): give it the path of the image, a short Finnish text on what the image shows, and the path of this file to follow. A subagent that runs the skill does these steps itself.
+
 Name the file `us-<id>-<view>-<device>.png`, in ASCII. Upload it with the Bash tool (Git Bash), because the image is too large to pass to `wit_work_item_attachment_upload` as base64. The image's path is in the user's message:
 
 ```bash

@@ -38,7 +38,7 @@ The implementation chat runs from the kickoff prompt to an open pull request, `/
 
 Applies to L stories and to an XL story's Tasks that are themselves L. Design choices are where a strong model pays off, and the implementation of a settled plan is not, so split the chat in two:
 
-1. **Plan:** a new chat on Opus with effort level `high`, in plan mode (`EnterPlanMode`). It reads the code, decides and writes the plan into the work item's `Toteutusohje` (and its `Avoimet kysymykset`), then ends without editing code.
+1. **Plan:** a new chat on Opus with effort level `high`, in plan mode (`EnterPlanMode`). It reads the code, decides and has `devops` (*Delegation* in `CLAUDE.md`) write the plan into the work item's `Toteutusohje` (and its `Avoimet kysymykset`), then ends without editing code.
 2. **Implement:** a new chat on Sonnet with effort level `medium`, started from the kickoff prompt, which reads the settled `Toteutusohje` and ships with `/create-pull-request`.
 
 - Two chats start from a small context each, so the split also costs less than one long Opus chat.
@@ -95,7 +95,7 @@ The writing chat saves tokens for the next chat too:
 
 When the user asks for small stories or Tasks to work on, for example because their usage limit is running low, a `devops` subagent (*Delegation* in `CLAUDE.md`, with its `general-purpose` fallback) makes the listing, and the main session handles everything after it.
 
-**The subagent's part** (paste it into the prompt): run this query with `wit_query` (`action: wiql`), read the titles, tags and descriptions of the results with `wit_work_item` (`action: get_batch`) and return the list. It changes nothing.
+**The subagent's part** (paste it into the prompt): run this query with `wit_query` (`action: wiql`), read the titles, tags and descriptions of the results with `wit_work_item` (`action: get_batch`) and return the list. Save the descriptions of the items without `Effort` to a scratchpad file. It changes nothing.
 
 ```sql
 SELECT [System.Id] FROM WorkItems
@@ -111,4 +111,4 @@ ORDER BY [Microsoft.VSTS.Scheduling.Effort]
 - Stories written before this estimate have no `Effort`: list them separately.
 - The list gives each story or Task with its ID, title, size, model and effort level, smallest first.
 
-**The main session's part:** show the list and point to the kickoff prompt in each discussion. Offer to estimate the stories without `Effort`; estimate them yourself, and with the user's approval add the `Työmäärä` line, `Effort` and a `Tokenien säästö` part in one update each.
+**The main session's part:** show the list and point to the kickoff prompt in each discussion. Offer to estimate the stories without `Effort`; estimate them yourself from the saved descriptions, and with the user's approval have `devops` add the `Työmäärä` line, `Effort` and a `Tokenien säästö` part, in one update per item and one call for all of them.

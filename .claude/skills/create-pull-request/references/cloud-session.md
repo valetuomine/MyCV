@@ -4,7 +4,7 @@ Part of the `create-pull-request` skill. Read it at the start of the workflow wh
 
 ## Connect To Azure DevOps
 
-In the `MyCV` cloud environment, the `azure-devops` MCP tools work as they do locally: the environment's setup script registers the server with a placeholder token, and a network secret adds the token to requests to `dev.azure.com` after they leave the session. Such a session runs `/write-user-story` and this workflow from start to finish, pushing to a separate `azure` remote.
+In the `MyCV` cloud environment, the `azure-devops` MCP tools work as they do locally: the environment's setup script registers the server with a placeholder token, and a network secret adds the token to requests to `dev.azure.com` after they leave the session. Such a session runs `/write-user-story` and this workflow from start to finish, pushing to a separate `azure` remote. The main session still hands the Azure DevOps work, `curl` uploads included, to an agent (*Delegation* in `CLAUDE.md`; here the `general-purpose` fallback).
 
 A cloud session clones the GitHub mirror, so its `origin` is public GitHub and can be behind Azure DevOps. Add a second remote:
 

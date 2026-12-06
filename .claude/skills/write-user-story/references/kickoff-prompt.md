@@ -9,7 +9,7 @@ The prompt points to the work item instead of repeating the `Toteutusohje`, so t
 ```text
 Act as <role>.
 Implement User Story <id>: <title>.
-Read the work item in Azure DevOps and follow the Toteutusohje at the end of its description. Ask its Avoimet kysymykset before you start. Check its Predecessor links: if a predecessor is not done yet, tell me before you start.
+Read the work item in Azure DevOps and follow the Toteutusohje at the end of its description. Ask its Avoimet kysymykset before you start. Check its Predecessor links (have the devops agent look up their states): if a predecessor is not done yet, tell me before you start.
 Branch: feat/US-<id>_<Title_slug>
 Skills: <the skills its Lähtötilanne names; a skill that is not installed yet as "<name> (not installed: install it first, see the first Toteutus step)">
 When every Valmis, kun criterion holds, ship the change with /create-pull-request.
@@ -28,7 +28,7 @@ Reply to me in Finnish, even though this prompt is in English.
 
 ## Work Item Comment
 
-Always also post each kickoff prompt to the discussion of the work item it starts, so it can be copied from Azure DevOps later. Use `wit_work_item_comment_write` (`action: add`, `format: Markdown`) right after creating the work item, with the work estimate, a Finnish heading and the same `text` block:
+Always also have each kickoff prompt posted to the discussion of the work item it starts, so it can be copied from Azure DevOps later. Write the comment, with the work estimate, a Finnish heading and the same `text` block, to a scratchpad file, with `<id>` placeholders for IDs that do not exist yet. `devops` posts it with `wit_work_item_comment_write` (`action: add`, `format: Markdown`) in the call that creates the work item (step 8 of `SKILL.md`):
 
 ````markdown
 **Työmäärä:** <koko>, noin <x–y> milj. tokenia. Aloita uusi chat mallilla <Sonnet|Opus|Haiku> ja effort-tasolla <low|medium|high> ennen komennon liittämistä, paikallisesti komennolla `claude --model <sonnet|opus|haiku> --effort <low|medium|high>`.
@@ -40,6 +40,6 @@ Always also post each kickoff prompt to the discussion of the work item it start
 ```
 ````
 
-For an L story (*Plan And Implement Separately* in [estimate.md](estimate.md)) the comment starts with a planning block before the implementation block above: `**Suunnittelu:** aloita uusi chat mallilla Opus ja effort-tasolla high, ja siirry plan modeen (Shift+Tab) ennen komennon liittämistä.`, then a `text` block whose prompt reads the work item, makes the design choices, writes them into the `Toteutusohje` and the `Avoimet kysymykset`, and ends without editing code. The implementation block follows with the heading `**Toteutus (uusi chat, kun suunnitelma on valmis):**`.
+For an L story (*Plan And Implement Separately* in [estimate.md](estimate.md)) the comment starts with a planning block before the implementation block above: `**Suunnittelu:** aloita uusi chat mallilla Opus ja effort-tasolla high, ja siirry plan modeen (Shift+Tab) ennen komennon liittämistä.`, then a `text` block whose prompt reads the work item, makes the design choices, has the `devops` agent write them into the `Toteutusohje` and the `Avoimet kysymykset`, and ends without editing code. The implementation block follows with the heading `**Toteutus (uusi chat, kun suunnitelma on valmis):**`.
 
-When the prompt or the estimate later changes, for example because the branch, the skills or the scope change, add a new comment that starts with `Päivitetty aloituskomento` and keep the old one.
+When the prompt or the estimate later changes, for example because the branch, the skills or the scope change, have `devops` add a new comment that starts with `Päivitetty aloituskomento` and keep the old one.

@@ -20,7 +20,7 @@ Every change reaches `main` through a pull request, however small: a one-line fi
 
 - Run `git branch --show-current` right before **every** `git commit`, including follow-up commits to a pull request that is already open. The user may have completed the PR, switched branches or pulled `main` since your last step.
 - If it prints `main`, do not commit. Go through [references/branch.md](references/branch.md): it creates a feature branch and the uncommitted changes carry over.
-- If it prints a feature branch, confirm that its pull request is still active before committing. If the PR was completed or abandoned, the new commits need a new branch and a new pull request: run the whole workflow again.
+- If it prints a feature branch that has a pull request, have `devops` (*Delegation* in `CLAUDE.md`) confirm that it is still active before committing. If the PR was completed or abandoned, the new commits need a new branch and a new pull request: run the whole workflow again.
 
 ## Workflow
 

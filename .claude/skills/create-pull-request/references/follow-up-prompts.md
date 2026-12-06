@@ -1,6 +1,6 @@
 # Follow-up Prompts
 
-Part of the `create-pull-request` skill. Read it in step 9 of the workflow, before writing the report.
+Part of the `create-pull-request` skill. Read it in step 8 of the workflow, when writing the pull request comments, and use it again in step 9, before writing the report.
 
 End the report with prompts that the user copies into a new chat to continue the work. Write them in English, each in its own fenced `text` code block with a one-line Finnish heading above it that says when to use it. Like the kickoff prompt of the `write-user-story` skill, they point to the work item and the pull request instead of repeating them.
 
@@ -9,7 +9,7 @@ End the report with prompts that the user copies into a new chat to continue the
 ```text
 Act as <role>.
 Address the review comments on pull request <PR id> (User Story <id>: <title>).
-Read its active comment threads, fix each one on branch <branch>, and reply to each thread with what changed, using repo_pull_request_thread_write (action: reply, status: Closed) so the thread is closed and the reviewer does not have to resolve it.
+Have the devops agent (general-purpose when devops is not in the agent list; see Delegation in CLAUDE.md) read its active comment threads. Fix each one yourself on branch <branch>, and then have the agent reply to each thread with what changed, using repo_pull_request_thread_write (action: reply, status: Closed) so the thread is closed and the reviewer does not have to resolve it.
 Ship the fixes with /create-pull-request: it reviews only what changed since the last push and pushes to the same branch and pull request.
 Reply to me in Finnish, even though this prompt is in English.
 ```
@@ -41,4 +41,4 @@ Leave out the `Skills:` line when the `Toteutusohje` names no skill.
 Post the prompts where the user reads them later, with the same Finnish heading and `text` block as in the report:
 
 - **Review fixes:** add it as a last part of the reviewer comment (see `pull-request.md`), under `## Korjausten aloituskomento`. A follow-up push to an active pull request posts no new one.
-- **Next work item:** post it to the discussion of the work item it starts, the story for `Jatkuu` or the next Task, with `wit_work_item_comment_write` (`action: add`, `format: Markdown`). Start the comment with `**Kopioi tämä komento uuteen chattiin, jotta saat parhaiten toteutettua halutun lopputuloksen:**`. Skip it when no work remains.
+- **Next work item:** have `devops` post it to the discussion of the work item it starts, the story for `Jatkuu` or the next Task, with `wit_work_item_comment_write` (`action: add`, `format: Markdown`), in the call of *After Creating The Pull Request* in `pull-request.md`; on a follow-up push, together with the outcome comment of `code-review.md`. Start the comment with `**Kopioi tämä komento uuteen chattiin, jotta saat parhaiten toteutettua halutun lopputuloksen:**`. Skip it when no work remains.

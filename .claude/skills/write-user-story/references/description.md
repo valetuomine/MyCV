@@ -44,7 +44,7 @@ Epics and Features have no pipeline moves; their reason tells the state of their
 
 Keep implementation steps and done criteria out of the parts before the `Toteutusohje`. They belong in the `Toteutusohje`, so the top of the description stays readable for a person.
 
-When the story is written after the work is done, base the description on the actual changes: read the linked PR's commits and diff rather than guessing from the title. When it is written before the work, describe the planned changes, and update the description afterwards if the work ended up different.
+When the story is written after the work is done, base the description on the actual changes: read the linked PR's commits and diff (with git; a `devops` lookup finds the pull request and its commits) rather than guessing from the title. When it is written before the work, describe the planned changes, and update the description afterwards if the work ended up different.
 
 Example (User Story 46; the `Tila` line comes first in every description, see *Tila line*):
 

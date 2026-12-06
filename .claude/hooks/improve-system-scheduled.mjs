@@ -4,10 +4,11 @@
 // Usage: node improve-system-scheduled.mjs [repository folder]; the folder defaults to the one that holds this
 // script's `.claude` folder.
 // The run is skipped, with the reason in the log, when the weekly usage has reached the warning limit of
-// usage-budget.json or when it is a cloud session. Claude gets read tools, the Azure DevOps read tools, the skill's
-// own scripts and the right to edit and write inside the report folder only (`--permission-mode dontAsk` denies the rest, so
-// no prompt can stall the run); it changes no tracked file, writes no ideas page, creates no work item and pushes
-// nothing. The script itself writes only the log and always ends with exit code 0.
+// usage-budget.json or when it is a cloud session. Claude gets read tools, the Azure DevOps read tools, the `devops` and
+// `general-purpose` subagents (the Azure DevOps guard hook keeps the main session out of Azure DevOps; their own calls
+// are checked against this same list), the skill's own scripts and the right to edit and write inside the report folder
+// only (`--permission-mode dontAsk` denies the rest, so no prompt can stall the run); it changes no tracked file, writes
+// no ideas page, creates no work item and pushes nothing. The script itself writes only the log and always ends with exit code 0.
 // One line per run goes to <report folder>\scheduled.log, at most 100 lines: `<ISO time> <ran|skipped|failed>: <why>`.
 // IMPROVE_SYSTEM_DIR overrides the folder (the skill's scripts use it too), IMPROVE_SYSTEM_CLAUDE the claude executable
 // and IMPROVE_SYSTEM_CLAUDE_ARGS (a JSON array) the arguments put before the real ones (tests use these three),
@@ -140,6 +141,8 @@ const runAnalysis = () => {
     "Read",
     "Glob",
     "Grep",
+    "Agent(devops)",
+    "Agent(general-purpose)",
     "Bash(node .claude/skills/improve-system/scripts/*)",
     `Edit(${rulePath(resolve(dir))}/**)`,
     ...AZURE_READ_TOOLS,

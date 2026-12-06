@@ -102,6 +102,27 @@ describe("scheduled run", () => {
     assert.match(readLog(), /ran: a report was written: report-2026-11-30\.md/);
   });
 
+  test("allows only the two anchored subagents beside the read tools", () => {
+    const script = join(dir, "args-claude.mjs");
+    const argsFile = join(dir, "args.json");
+    writeFileSync(
+      script,
+      `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv));`,
+    );
+    run("improve-system-scheduled.mjs", {
+      IMPROVE_SYSTEM_CLAUDE: process.execPath,
+      IMPROVE_SYSTEM_CLAUDE_ARGS: JSON.stringify([script]),
+    });
+    const args = JSON.parse(readFileSync(argsFile, "utf8"));
+    const allowed = args[args.indexOf("--allowedTools") + 1].split(",");
+    assert.deepEqual(
+      allowed.filter((rule) => rule.startsWith("Agent")),
+      ["Agent(devops)", "Agent(general-purpose)"],
+    );
+    assert.ok(allowed.includes("mcp__azure-devops__wit_query"));
+  });
+
   test("logs a failure when no report appeared", () => {
     run("improve-system-scheduled.mjs", fakeClaude(false));
     assert.match(

@@ -8,7 +8,7 @@ In the Claude desktop app, the session's place is chosen when it starts: a sessi
 
 ## In The Main Checkout
 
-First check whether the current local branch fits the work. Keep it only if it is the feature branch for this work item **and** its pull request is still active (check with `repo_pull_request`). In every other case the branch is wrong for this work: you are on `main`, on another work item's branch, or on a branch whose pull request was already completed or abandoned. Then start over from an up-to-date `main` and continue the flow. Do this before changing any file, also at the start of the work and not only in this step. This session's own uncommitted changes carry over through both switches:
+First check whether the current local branch fits the work. Keep it only if it is the feature branch for this work item **and** its pull request is still active (have `devops` look up the branch's pull requests and their status, *Delegation* in `CLAUDE.md` with its `general-purpose` fallback). In every other case the branch is wrong for this work: you are on `main`, on another work item's branch, or on a branch whose pull request was already completed or abandoned. Then start over from an up-to-date `main` and continue the flow. Do this before changing any file, also at the start of the work and not only in this step. This session's own uncommitted changes carry over through both switches:
 
 ```powershell
 git fetch origin

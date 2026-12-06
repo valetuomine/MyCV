@@ -14,17 +14,19 @@ Act as a product owner and technical analyst: clarify the goal, read the code be
 
 ## Workflow
 
+The Azure DevOps calls go to `devops` as *Delegation* in `CLAUDE.md` says (with its `general-purpose` fallback); a subagent that runs this skill makes them itself. Normally two calls are enough: the lookup of steps 3 and 4, and the writing call of steps 8, 10 and 11.
+
 1. **Understand the change.** If the request is vague, ask one short question. Otherwise draft right away.
 2. **Check the ideas page.** If the change matches an idea on the ideas page, start from it. See *Ideas page*.
-3. **Pick the parent Feature.** Every User Story has a Feature as its parent. Use the table below, and confirm the Feature still exists with a WIQL query if unsure.
-4. **Check for duplicates** before drafting, with a `devops` subagent (*Delegation* in `CLAUDE.md`, with its `general-purpose` fallback): give it the topic and a few Finnish search words, and ask for each similar User Story's ID, title, state and one sentence on the overlap, or "none". If one exists, suggest updating it or adding a Task under it instead.
+3. **Pick the parent Feature.** Every User Story has a Feature as its parent. Use the table below; the lookup of step 4 confirms that it still exists.
+4. **Check for duplicates and the parent** before drafting, in one `devops` call: give it the topic, a few Finnish search words and the Feature's ID, and ask for each similar User Story's ID, title, state and one sentence on the overlap, or "none"; whether the Feature exists and has an assignee (yes or no, not the address); and the tags and `Tila` lines of the Feature and its Epic, with the ID, title and state of their children. If a similar story exists, suggest updating it or adding a Task under it instead.
 5. **Study the code the story touches.** When `graphify-out/graph.json` exists, first ask the code graph where the change lands (`python -m graphify query "<question>" --budget 1500`; see *Code graph (Graphify)* in `CLAUDE.md`), then read the relevant files, components, endpoints and skills it points to (otherwise use Grep and Glob), so that the *Toteutusohje* names real paths and builds on how the code works today. See [references/implementation-prompt.md](references/implementation-prompt.md). Then choose the skills for the work; see [references/choosing-skills.md](references/choosing-skills.md).
 6. **Estimate the work:** the size class, tokens, model and effort level, and the `Tokenien säästö` part of the `Toteutusohje`. See [references/estimate.md](references/estimate.md).
 7. **Show the draft** to the user in the format under *Draft preview*. Do not create anything before the user approves it. Exception: when the `create-pull-request` skill calls this skill, create the story directly, because the user reviews it as part of the pull request.
-8. **Create** the story with `wit_work_item_write` (`action: create`), with `Effort` set as under *Fields*, then link it to the parent Feature with `wit_work_item_link_write` (`type: parent`). Create any child Tasks with `wit_work_item_write` (`action: add_child`), then set `Effort` on each Task that has its own estimate with `action: update`, because `add_child` cannot set it. Attach any screenshot the user gave with the request; see *Screenshots*. Do not install any new skill the draft named: its installation is the first `Toteutus` step of the work, already written into the draft (see [references/choosing-skills.md](references/choosing-skills.md)). If the Azure DevOps tools are unavailable, as in a cloud session outside the `MyCV` environment, save the approved draft to the ideas page with status `luonnos` instead, and stop there.
-9. **Delete the idea** from the ideas page when the story came from one. See *Ideas page*.
-10. **Always post the kickoff prompt** to the work item's discussion once the work item exists, for every story and every Task with its own `Toteutusohje`, with no exception: also when the work is already done, when `create-pull-request` called this skill, and when the work continues in the same chat. A story without the comment is unfinished. See [references/kickoff-prompt.md](references/kickoff-prompt.md).
-11. **Set the state** as described under *State*.
+8. **Create** the story in one `devops` call that also does steps 10 and 11. Write each long text (the descriptions and the kickoff prompt comments) to a scratchpad file, with placeholders such as `<id>` where it needs an ID that does not exist yet, and give the field values of *Fields* and these steps: create the story with `wit_work_item_write` (`action: create`), with `Effort` set and `System.AssignedTo` copied by the agent itself from the parent Feature; link it to the parent Feature with `wit_work_item_link_write` (`type: parent`); add to the parent Feature and its Epic any new tag (*Parent Features*); create any child Tasks with `wit_work_item_write` (`action: add_child`), then set `Effort` on each Task that has its own estimate with `action: update`, because `add_child` cannot set it; attach any screenshot the user gave with the request (see *Screenshots*). Do not install any new skill the draft named: its installation is the first `Toteutus` step of the work, already written into the draft (see [references/choosing-skills.md](references/choosing-skills.md)). If the Azure DevOps tools are unavailable, as in a cloud session outside the `MyCV` environment, save the approved draft to the ideas page with status `luonnos` instead, and stop there.
+9. **Delete the idea** from the ideas page when the story came from one, after the call reports the story created and linked. See *Ideas page*.
+10. **Always post the kickoff prompt** to the work item's discussion (in the call of step 8), for every story and every Task with its own `Toteutusohje`, with no exception: also when the work is already done, when `create-pull-request` called this skill, and when the work continues in the same chat. A story without the comment is unfinished. See [references/kickoff-prompt.md](references/kickoff-prompt.md).
+11. **Set the state** as described under *State* (in the call of step 8).
 12. **Report** the new ID and its link: `<project url>/_workitems/edit/<id>` (`projectUrl` in `.claude/azure-devops.json`), the state it was set to and the `Työmäärä` line, and end with the kickoff prompt (not when `create-pull-request` called this skill: it gives its own follow-up prompts).
 
 ## Ideas Page
@@ -38,7 +40,7 @@ Ideas that were not ready to become stories, and drafts from cloud sessions that
 
 ## Screenshots
 
-When the user gives a screenshot with the request, attach it to the story and show it in the description, so the next chat and the user see what the story started from. See [references/screenshots.md](references/screenshots.md). The image stays in Azure DevOps and never reaches the public GitHub mirror, so do not copy it into the repository.
+When the user gives a screenshot with the request, have it attached to the story and shown in the description, so the next chat and the user see what the story started from. See [references/screenshots.md](references/screenshots.md). The image stays in Azure DevOps and never reaches the public GitHub mirror, so do not copy it into the repository.
 
 If the upload fails, the story is still valid: say in the report that the image is missing, and do not put it anywhere else. A draft saved to the ideas page has no work item, so it takes no attachment: say in the report that the image was not saved, so the user can give it again when the story is created.
 
@@ -74,11 +76,11 @@ When an improvement concerns an existing area that has no Feature under Epic #43
 | `System.Description` | See [references/description.md](references/description.md), HTML format |
 | `System.AreaPath` | `MyCV\Work Items` |
 | `System.IterationPath` | `MyCV\Backlog\Work Items` |
-| `System.AssignedTo` | Copy the `uniqueName` of the parent Feature's `System.AssignedTo` |
+| `System.AssignedTo` | The `uniqueName` of the parent Feature's `System.AssignedTo`, copied by the agent that creates the story (step 8) |
 | `System.Tags` | See *Tags* |
 | `Microsoft.VSTS.Scheduling.Effort` | The size class number, see [references/estimate.md](references/estimate.md). User Stories, and Tasks that have their own estimate |
 
-Read the assignee from the parent Feature instead of writing an email address into this skill, because the repository is mirrored to a public GitHub repository. If the Feature has no assignee, ask the user who the story should be assigned to.
+Have the assignee read from the parent Feature instead of writing an email address into this skill, because the repository is mirrored to a public GitHub repository. If the Feature has no assignee, ask the user who the story should be assigned to.
 
 Leave these out, since the backlog does not use them: Acceptance Criteria, Story Points, Priority. Create the story in its default state (`New`) and set the state afterwards, see *State*.
 
@@ -92,7 +94,7 @@ A User Story or a Task that has its own `Toteutusohje` can also be `Waiting for 
 
 A User Story can also be `On Hold`: it is valid work that is deliberately not scheduled, for example a story that only matters if the app is opened to other users (like the privacy notice). Move a story there only when the user asks. Leave it out of the estimate and "small stories to work on" lists; when work on it starts, the PR pipeline moves it to `In Progress`.
 
-When `create-pull-request` called this skill, skip this step: the PR pipeline moves the story to `In Progress` once the pull request exists. Otherwise, once the story is complete (parent link, child Tasks and the kickoff prompt comment), have `devops` (*Delegation* in `CLAUDE.md`, with its `general-purpose` fallback) update `System.State` on the story and on each Task that has its own `Toteutusohje`, giving it each ID, the state from the table below and the exact `Tila` line:
+When `create-pull-request` called this skill, skip this step: the PR pipeline moves the story to `In Progress` once the pull request exists. Otherwise the writing call of step 8 ends, once the story is complete (parent link, child Tasks and the kickoff prompt comment), by updating `System.State` on the story and on each Task that has its own `Toteutusohje`; give it for each the state from the table below and the exact `Tila` line:
 
 | Story or Task | State |
 | --- | --- |
@@ -100,9 +102,9 @@ When `create-pull-request` called this skill, skip this step: the PR pipeline mo
 | It has `Avoimet kysymykset`, or the user said it still needs refining | Leave it `New`, and say in the report what keeps it there |
 | It has an unfinished predecessor, whatever the rows above say | `Waiting for Predecessor`, and say in the report which story or Task it waits for |
 
-Write the `Tila` line (see [references/description.md](references/description.md)) in the same update as `System.State`, in every move this skill makes: the first state, `On Hold`, `Removed`, and the release of `Waiting for Predecessor` successors. Do the same when you create a new Feature or Epic (`Parent Features`): its first line is `Tila: New: ...` and describes its children. When the line exists already, replace it. After creating a story, also refresh the `Tila` line of its parent Feature and that Feature's Epic: write both lines yourself, so that they name the new story among the children (see the Epic and Feature reasons in `description.md`), and pass them verbatim in the same `devops` call (a call of its own when the state step is skipped).
+Have the `Tila` line (see [references/description.md](references/description.md)) written in the same update as `System.State`, in every move this skill makes (each through `devops`): the first state, `On Hold`, `Removed`, and the release of `Waiting for Predecessor` successors. Do the same when you create a new Feature or Epic (`Parent Features`): its first line is `Tila: New: ...` and describes its children. When the line exists already, replace it. After creating a story, also refresh the `Tila` line of its parent Feature and that Feature's Epic: write both lines yourself from the lookup of step 4, so that they name the new story (as `<id>`) among the children (see the Epic and Feature reasons in `description.md`), and pass them verbatim in the writing call, also when the state step is skipped. This refresh changes only the first line of each description.
 
-Whenever you update the description of a `New` story, or of a `New` Task with its own `Toteutusohje`, so that its `Avoimet kysymykset` are answered and its `Toteutusohje` is complete, move it to `Ready for Development` in the same update.
+Whenever you update the description of a `New` story, or of a `New` Task with its own `Toteutusohje`, so that its `Avoimet kysymykset` are answered and its `Toteutusohje` is complete, have `devops` move it to `Ready for Development` in the same update.
 
 ## Tags
 

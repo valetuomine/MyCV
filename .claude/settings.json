@@ -114,6 +114,16 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "matcher": "mcp__azure-devops__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/azure-devops-guard.mjs\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [

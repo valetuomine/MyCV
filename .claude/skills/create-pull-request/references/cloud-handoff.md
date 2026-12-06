@@ -8,7 +8,7 @@ Part of the `create-pull-request` skill. This is the fallback route: a session i
 2. **Make the patch from your own commits only.** `origin/main` can be stale in a cloud container, so `git format-patch origin/main --stdout` may carry commits that are already merged. Check `git log origin/main..HEAD --oneline` first. If it lists commits that are not yours, use `git format-patch -<n> HEAD --stdout` with the number of your own commits.
 3. **Publish the patch on a private page** with the `Artifact` tool: start from the template under *Patch Page Template* below and replace the placeholders. Read `artifact-design` before writing it. The page is private, so tell the user that only they can open it.
 4. **Get a work item.** Use the one the user named, or create the story with `/write-user-story` (the work is done, so the `Toteutusohje` is written from the diff and has no `Tokenien säästö`). If the commit was made before the story existed, its message has no `US-<id>:` prefix: the local chat that ships the patch regroups the commits (see [commits.md](commits.md)).
-5. **Post the handoff comment** to the work item's discussion with `wit_work_item_comment_write` (`action: add`, `format: Markdown`), in this shape:
+5. **Post the handoff comment** to the work item's discussion: write it to a scratchpad file and have `devops` (*Delegation* in `CLAUDE.md`; in a cloud session its `general-purpose` fallback) add it with `wit_work_item_comment_write` (`action: add`, `format: Markdown`), in this shape:
 
    ````markdown
    **Työmäärä:** <koko>, alle <x> milj. tokenia. Aloita uusi chat mallilla <Sonnet|Opus|Haiku> ja effort-tasolla <low|medium|high> ennen komennon liittämistä, paikallisesti komennolla `claude --model <sonnet|opus|haiku> --effort <low|medium|high>`.
@@ -28,7 +28,7 @@ Part of the `create-pull-request` skill. This is the fallback route: a session i
    ```
    ````
 
-   The role comes from `references/roles.md` of `write-user-story`, and the branch name from [branch.md](branch.md). When the page or the scope changes, update this comment with `action: update` instead of adding another one, because it is a handoff note and not a record.
+   The role comes from `references/roles.md` of `write-user-story`, and the branch name from [branch.md](branch.md). When the page or the scope changes, have this comment updated with `action: update` instead of adding another one, because it is a handoff note and not a record.
 6. **Report** the story, the patch page and the comment, and end with the same command in the report.
 
 ## Patch Page Template
