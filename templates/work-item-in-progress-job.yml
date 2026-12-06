@@ -14,6 +14,10 @@ jobs:
   # "Waiting for Predecessor" User Stories and Tasks (a linked pull request means the work
   # has started), and User Stories that are already "Waiting for Deployment" from an earlier
   # pull request.
+  # The session normally moves the item at the start of the work (CLAUDE.md, Workflow), so
+  # this job is the safety net for a linked item that was not moved. An item that is already
+  # "In Progress" keeps its state, but its "Tila" reason is rewritten to
+  # "Pull request <n> on auki." unless it already says so.
   # The move also rewrites the first description line, "Tila: In Progress: <reason>", in the
   # same PATCH call as the state.
   # A linked Task also brings in its parent work item, so its story moves too.
@@ -32,12 +36,14 @@ jobs:
       # are dropped and the new ones are put first; an empty description gets the line alone.
       # The "test" operation on the revision makes the PATCH fail if the work item changed
       # after it was read, so a concurrent edit of the description is never overwritten.
+      # With a fifth argument "reason-only" the state operation is left out, so the state does
+      # not change.
       tila_patch() {
-        jq -cn --arg state "$1" --arg reason "$2" --arg desc "$3" --argjson rev "$4" '
+        jq -cn --arg state "$1" --arg reason "$2" --arg desc "$3" --argjson rev "$4" --arg mode "${5:-}" '
           "<div><b>Tila:</b> \($state): \($reason)</div>" as $line
           | ($desc | sub("^\\s*<div>\\s*<b>\\s*Tila:\\s*</b>[^<]*</div>\\s*(<div>\\s*<br\\s*/?>\\s*</div>)?\\s*"; "")) as $rest
           | [{op: "test", path: "/rev", value: $rev},
-             {op: "add", path: "/fields/System.State", value: $state},
+             (if $mode == "reason-only" then empty else {op: "add", path: "/fields/System.State", value: $state} end),
              {op: "add", path: "/fields/System.Description",
               value: (if $rest == "" then $line else $line + "<div><br></div>" + $rest end)}]'
       }
@@ -58,6 +64,23 @@ jobs:
         curl -sS --fail-with-body -X PATCH -H "$auth" -H "Content-Type: application/json-patch+json" \
           "$api/wit/workitems/$1?api-version=7.1" \
           -d "[{\"op\":\"add\",\"path\":\"/fields/System.State\",\"value\":\"$2\"}]" > /dev/null
+      }
+
+      # Rewrites the Tila reason of an item that is already "In Progress", without changing its
+      # state. If the PATCH fails (for example because the description changed meanwhile), a
+      # warning is logged and nothing is written, because the state is already right.
+      # Arguments: work item id, reason, current description, current revision. Returns 1 when
+      # nothing was written.
+      set_reason() {
+        local patch out
+        patch=$(tila_patch "In Progress" "$2" "$3" "$4" reason-only) || patch=""
+        if [ -n "$patch" ] && out=$(curl -sS --fail-with-body -X PATCH -H "$auth" \
+          -H "Content-Type: application/json-patch+json" \
+          "$api/wit/workitems/$1?api-version=7.1" -d "$patch" 2>&1); then
+          return 0
+        fi
+        echo "##vso[task.logissue type=warning]PATCH with the Tila line failed for #$1, leaving it as it is: ${out:-no answer}"
+        return 1
       }
 
       work_item_ids=$(curl -sS --fail-with-body -H "$auth" \
@@ -94,14 +117,27 @@ jobs:
                 ;;
             esac
 
+            description=$(echo "$items" | jq -r --argjson id "$id" '.value[] | select(.id == $id) | .fields["System.Description"] // ""')
+            rev=$(echo "$items" | jq -r --argjson id "$id" '.value[] | select(.id == $id) | .rev')
+            reason="Pull request $PULL_REQUEST_ID on auki."
+
             if [ "$move" = false ]; then
-              echo "#$id ($type) stays in state '$state'."
+              if [ "$state" = "In Progress" ]; then
+                current=$(printf '%s' "$description" | jq -Rrs 'capture("^\\s*<div>\\s*<b>\\s*Tila:\\s*</b>\\s*In Progress:\\s*(?<r>[^<]*?)\\s*</div>").r // ""')
+                if [ "$current" = "$reason" ]; then
+                  echo "#$id ($type) is already 'In Progress' with the right Tila reason."
+                else
+                  if set_reason "$id" "$reason" "$description" "$rev"; then
+                    echo "#$id ($type) stays 'In Progress', Tila reason updated."
+                  fi
+                fi
+              else
+                echo "#$id ($type) stays in state '$state'."
+              fi
               continue
             fi
 
-            description=$(echo "$items" | jq -r --argjson id "$id" '.value[] | select(.id == $id) | .fields["System.Description"] // ""')
-            rev=$(echo "$items" | jq -r --argjson id "$id" '.value[] | select(.id == $id) | .rev')
-            set_state "$id" "In Progress" "Pull request $PULL_REQUEST_ID on auki." "$description" "$rev"
+            set_state "$id" "In Progress" "$reason" "$description" "$rev"
             echo "#$id ($type) moved from '$state' to 'In Progress'."
           done
     displayName: Move linked work items to In Progress

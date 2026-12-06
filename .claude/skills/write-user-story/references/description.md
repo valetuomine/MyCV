@@ -33,7 +33,7 @@ Typical reasons by state:
 | --- | --- |
 | `New` | `Toteutusohjeen kysymyksiin odotetaan vastausta.` / `Toteutusohje on vielä tarkentamatta.` / after a release: `Kaikki edeltäjät on tehty, mutta kysymyksiin odotetaan vastausta.` |
 | `Ready for Development` | `Toteutusohje on valmis ja työn voi aloittaa.` / after a release: `Kaikki edeltäjät on tehty, työn voi aloittaa.` |
-| `In Progress` | `Pull request <n> on auki.` / `Pull request <n> on yhdistetty, mutta työ jatkuu (Jatkuu-label).` / `Pull request <n> on yhdistetty, mutta kesken olevat Taskit: #<id>.` |
+| `In Progress` | `Työ on aloitettu, pull requestia ei ole vielä.` / `Pull request <n> on auki.` / `Pull request <n> on yhdistetty, mutta työ jatkuu (Jatkuu-label).` / `Pull request <n> on yhdistetty, mutta kesken olevat Taskit: #<id>.` |
 | `Waiting for Predecessor` | `Odottaa edeltäjää #<id>.` |
 | `On Hold` | `Käyttäjä on päättänyt, ettei työtä aikatauluteta: <syy>.` |
 | `Waiting for Deployment` | `Pull request <n> on yhdistetty, odottaa julkaisua.` |

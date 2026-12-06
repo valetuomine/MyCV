@@ -35,7 +35,7 @@ Ideas that were not ready to become stories, and drafts from cloud sessions that
 
 - **Before drafting**, list the collection (`action: list`, `collection: ideas`) and look for an idea that matches the request. When one matches, build the draft from its `title`, `descriptionHtml`, `parent`, `tags` and `tasks`, and show the draft for approval as usual.
 - **After creating the story**, once the story exists with its parent link, delete that idea (`action: delete`, with `if_version` from the list). The work item is the source of truth from then on, so the ideas page holds only ideas that still need a story. Never delete the idea before the story is created, and do not delete it when the story creation failed or the draft was saved as `luonnos`.
-- **Stop there.** The pipelines move the work item's state, so do not mirror later states to the ideas page.
+- **Stop there.** The start of the work and the pipelines move the work item's state, so do not mirror later states to the ideas page.
 - If `ArtifactData` is not available, give the user the idea's title and the new ID so they can delete the idea on the page by hand.
 
 ## Screenshots
@@ -86,15 +86,15 @@ Leave these out, since the backlog does not use them: Acceptance Criteria, Story
 
 ## State
 
-A User Story moves `New` → `Ready for Development` → `In Progress` → `Waiting for Deployment` → `Closed`. A Task that has its own `Toteutusohje` moves `New` → `Ready for Development` → `In Progress` → `Closed` (or starts in `Waiting for Predecessor`, see below); other Tasks keep their default state (`New`) until the pipeline moves them. This skill sets only the first step; the pipelines set the rest.
+A User Story moves `New` → `Ready for Development` → `In Progress` → `Waiting for Deployment` → `Closed`. A Task that has its own `Toteutusohje` moves `New` → `Ready for Development` → `In Progress` → `Closed` (or starts in `Waiting for Predecessor`, see below); other Tasks keep their default state (`New`) until the start of the work or the pipeline moves them. This skill sets only the first step; the start of the work (step 1 of the `CLAUDE.md` Workflow) moves the item to `In Progress`, and the pipelines set the rest.
 
 A User Story or a Task that has its own `Toteutusohje` can also be `Waiting for Predecessor`: it depends on another story or Task (Predecessor link, `System.LinkTypes.Dependency-Reverse`; the other story has the Successor link, `Dependency-Forward`) that is not done yet. A predecessor is done when it is `Waiting for Deployment`, `Closed` or `Removed`. A new story or Task with an unfinished predecessor gets this state instead of `Ready for Development` or `New`, whether or not it has `Avoimet kysymykset`. A Task without its own `Toteutusohje` stays `New` and never uses this state. Never set it on a story or Task whose predecessors are all done.
 
 **Release rule** (the only full copy; other files refer here): a story or Task in `Waiting for Predecessor` leaves that state once all of its predecessors are done. It moves to `New` if its description mentions `Avoimet kysymykset`, and to `Ready for Development` otherwise, with its `Tila` line in the same update. After a merge, the `main` pipeline releases the successors of the items it moved (`templates/work-item-state-job.yml`). It releases nothing without a merge, so when a story or Task moves to `Removed` (investigation only, no pull request), have `devops` (*Delegation* in `CLAUDE.md`, with its `general-purpose` fallback) release its `Waiting for Predecessor` successors: paste this rule and the *Tila line* section of [references/description.md](references/description.md) into the prompt.
 
-A User Story can also be `On Hold`: it is valid work that is deliberately not scheduled, for example a story that only matters if the app is opened to other users (like the privacy notice). Move a story there only when the user asks. Leave it out of the estimate and "small stories to work on" lists; when work on it starts, the PR pipeline moves it to `In Progress`.
+A User Story can also be `On Hold`: it is valid work that is deliberately not scheduled, for example a story that only matters if the app is opened to other users (like the privacy notice). Move a story there only when the user asks. Leave it out of the estimate and "small stories to work on" lists; when the user starts work on it, the start step of the `CLAUDE.md` Workflow moves it to `In Progress` (it asks the user first), and the PR pipeline is the safety net.
 
-When `create-pull-request` called this skill, skip this step: the PR pipeline moves the story to `In Progress` once the pull request exists. Otherwise the writing call of step 8 ends, once the story is complete (parent link, child Tasks and the kickoff prompt comment), by updating `System.State` on the story and on each Task that has its own `Toteutusohje`; give it for each the state from the table below and the exact `Tila` line:
+When `create-pull-request` called this skill, skip this step: the story was created at the PR stage, so it was never started and the PR pipeline moves it to `In Progress` once the pull request exists. Otherwise the writing call of step 8 ends, once the story is complete (parent link, child Tasks and the kickoff prompt comment), by updating `System.State` on the story and on each Task that has its own `Toteutusohje`; give it for each the state from the table below and the exact `Tila` line:
 
 | Story or Task | State |
 | --- | --- |

@@ -10,7 +10,7 @@ This skill does not change work item states after the merge. The `main` pipeline
 
 Every move also rewrites the first description line, `Tila: <state>: <reason>`, in the same PATCH call as the state (a story that stays `In Progress` because of the `Jatkuu` label or open Tasks gets a reason too). If the description update fails, the pipeline logs a warning and sets the state alone.
 
-While the PR is open, its PR pipeline keeps the linked items `In Progress` (see [work-item.md](work-item.md)), and the `main` pipeline moves them forward again after the merge. Moving items by hand follows *Never* in `CLAUDE.md`: never to `Waiting for Deployment`, and to `Closed` only when the user explicitly asks.
+The linked items are `In Progress` from the start of the work, and while the PR is open its PR pipeline only moves one that was missed and writes the PR number into the `Tila` reason (see [work-item.md](work-item.md)); the `main` pipeline moves them forward again after the merge. Moving items by hand follows *Never* in `CLAUDE.md`: never to `Waiting for Deployment`, and to `Closed` only when the user explicitly asks.
 
 ## Wake Up After The Merge
 
