@@ -126,7 +126,7 @@ With a fresh log and a registered or unknown task, an up-to-date `main` gets no 
 
 **Log:** one line per run in `%LOCALAPPDATA%\MyCV\sync-main-checkout.log` (the `SYNC_MAIN_LOG` environment variable overrides the path), at most 100 lines. The optional first argument is the repository folder; the default is the one that holds the script.
 
-**Schedule it once (a local, persistent setting, so run it only after deciding to):** replace `<main checkout>` with the path of the main checkout, and run in PowerShell:
+**Schedule it once (a local, persistent setting, so run it only after deciding to):** the task runs the script file from the main checkout, so first update the main checkout to an up-to-date `main`. Then replace `<main checkout>` with the path of the main checkout, and run in PowerShell:
 
 ```powershell
 $node = (Get-Command node).Source
@@ -146,7 +146,7 @@ The settings let it run on battery power, make up a run that was missed while th
 
 `conhost.exe --headless` runs the console without a window. A console program run directly (`node`) opens a visible window on every run, and `pwsh -WindowStyle Hidden` does not prevent it when Windows Terminal is the default terminal: an empty window stays open until the script ends. `conhost.exe --headless` returns 0 even when the script fails or Node cannot be started, so `LastTaskResult` does not show a failure and the log line is the only proof of a run; when none appears, run `& $node $script` by hand in a terminal to see the error. Microsoft does not document `--headless`, so a Windows update could change it. If the script stops running, the next session in the main checkout shows the note about a stale log once the last line is over an hour old; worktree sessions do not. To move an existing task to this action, run the lines above only up to `$action`, then `Set-ScheduledTask -TaskName 'MyCV sync main checkout' -Action $action`; its triggers and settings stay. Check the log after the first run.
 
-Remove it with `Unregister-ScheduledTask -TaskName 'MyCV sync main checkout' -Confirm:$false`. The script file is read from the main checkout, so the first run uses whatever version that checkout has; update the checkout once by hand after this change is merged.
+Remove it with `Unregister-ScheduledTask -TaskName 'MyCV sync main checkout' -Confirm:$false`.
 
 ## Improve system (scheduled)
 
@@ -159,7 +159,7 @@ Remove it with `Unregister-ScheduledTask -TaskName 'MyCV sync main checkout' -Co
 
 **Try it by hand:** `node .claude/hooks/improve-system-scheduled.mjs` runs the whole analysis (it uses tokens) and prints nothing; read the result in `scheduled.log`. Set `IMPROVE_SYSTEM_DIR` to a temporary folder to leave the real state alone.
 
-**Schedule it once (a local, persistent setting, so run it only after deciding to):** replace `<main checkout>` with the path of the main checkout, and run in PowerShell:
+**Schedule it once (a local, persistent setting, so run it only after deciding to):** the task runs the script file from the main checkout, so first update the main checkout to an up-to-date `main`. Then replace `<main checkout>` with the path of the main checkout, and run in PowerShell:
 
 ```powershell
 $node = (Get-Command node).Source
@@ -171,7 +171,7 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 Register-ScheduledTask -TaskName 'MyCV improve system' -Action $action -Trigger $trigger -Settings $settings
 ```
 
-It runs on Monday mornings, and `StartWhenAvailable` makes up a run that was missed while the machine was off. `claude` must be on the `PATH` of the scheduled task and must be the native `claude.exe` (`where.exe claude`): the script starts it without a shell, so an npm `claude.cmd` shim cannot be started. If the log says it could not be started, give the full path of the `.exe` in `IMPROVE_SYSTEM_CLAUDE`. A timeout stops only the `claude` process, so MCP servers it started may stay running until they exit on their own. The action uses `conhost.exe --headless` and full paths for the same reasons as in the main checkout sync, and an existing task moves to it the same way, with `-TaskName 'MyCV improve system'`. Check `scheduled.log` after the first scheduled run (it can take 45 minutes). `LastTaskResult` reads 0 even when nothing ran, so when there is no new line, run `& $node $script` by hand, which does the whole analysis and uses tokens. No session start note reports a task that has stopped running, so check the log after Node and Windows updates too. Remove it with `Unregister-ScheduledTask -TaskName 'MyCV improve system' -Confirm:$false`. The script file is read from the main checkout, so update the checkout once by hand after this change is merged.
+It runs on Monday mornings, and `StartWhenAvailable` makes up a run that was missed while the machine was off. `claude` must be on the `PATH` of the scheduled task and must be the native `claude.exe` (`where.exe claude`): the script starts it without a shell, so an npm `claude.cmd` shim cannot be started. If the log says it could not be started, give the full path of the `.exe` in `IMPROVE_SYSTEM_CLAUDE`. A timeout stops only the `claude` process, so MCP servers it started may stay running until they exit on their own. The action uses `conhost.exe --headless` and full paths for the same reasons as in the main checkout sync, and an existing task moves to it the same way, with `-TaskName 'MyCV improve system'`. Check `scheduled.log` after the first scheduled run (it can take 45 minutes). `LastTaskResult` reads 0 even when nothing ran, so when there is no new line, run `& $node $script` by hand, which does the whole analysis and uses tokens. No session start note reports a task that has stopped running, so check the log after Node and Windows updates too. Remove it with `Unregister-ScheduledTask -TaskName 'MyCV improve system' -Confirm:$false`.
 
 ## Code graph at session start
 
