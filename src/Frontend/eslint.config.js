@@ -93,6 +93,7 @@ export default defineConfig(
   /**
    * Sonar rules of the frontend. `sonarjs/cognitive-complexity` stays at the plugin default 15 on purpose: the code has no findings at 15,
    * but 8 functions sit at 13-15, so a lower limit would mean refactoring UI code. The hooks config (`eslint.hooks.config.js`) uses 12.
+   * `unicorn/catch-error-name` (S7718) wants the first parameter of a `catch` clause or a `.catch()` handler to be named like an error.
    */
   {
     extends: [sonarjs.configs.recommended],
@@ -105,6 +106,7 @@ export default defineConfig(
       "unicorn/prefer-at": "error",
       "unicorn/prefer-math-trunc": "error",
       "unicorn/prefer-string-replace-all": "error",
+      "unicorn/catch-error-name": "error",
       "@typescript-eslint/prefer-optional-chain": "error",
     },
   },

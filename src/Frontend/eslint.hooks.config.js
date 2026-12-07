@@ -14,6 +14,7 @@ import { defineConfig } from "eslint/config"
  * `@typescript-eslint/prefer-optional-chain` (S6582) needs type information, so `tsconfig.hooks.json` lists the linted folders with `allowJs`.
  * `@typescript-eslint/await-thenable` (S4123) needs the same type information, including the plugin type snapshot `.claude/plugin-types/`.
  * `sonarjs/no-os-command-from-path` (S4036) is named although the recommended set holds it, so that the rule stays on if that set changes.
+ * `unicorn/catch-error-name` (S7718) wants the first parameter of a `catch` clause or a `.catch()` handler to be named like an error.
  * `src/Frontend/scripts` is linted with this config too.
  * That file excludes `*.d.mts`: with a wildcard include TypeScript prefers `core.d.mts` over `core.mjs`, drops `core.mjs` from the program and lint fails with a parsing error.
  * `sonarjs/cognitive-complexity` uses 12 instead of the plugin default 15: in US 247 SonarLint in the editor reported one function (complexity 18) that the plugin did not report.
@@ -43,5 +44,6 @@ export default defineConfig({
     "unicorn/prefer-string-raw": "error",
     "unicorn/no-array-sort": "error",
     "unicorn/require-array-sort-compare": "error",
+    "unicorn/catch-error-name": "error",
   },
 })

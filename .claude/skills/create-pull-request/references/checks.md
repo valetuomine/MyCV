@@ -44,7 +44,7 @@ dotnet ef migrations has-pending-model-changes --project src/Backend/CV.DataAcce
 
 If it reports pending changes, add the missing migration with `dotnet ef migrations add <Name>` and run the check again.
 
-**Frontend** (anything under `src/Frontend`, the `.mjs` scripts and `.tsx` hooks in `.claude/hooks/`, `.claude/skills/usage-band/hooks/`, `.claude/skills/recording-mode/hooks/` or `.claude/skills/improve-system/scripts/`, or `templates/frontend-build-job.yml`):
+**Frontend** (anything under `src/Frontend`, the `.mjs` scripts and `.tsx` hooks in `.claude/hooks/`, the plugin files under `.claude/skills/*/hooks/` and `.claude/skills/*/tests/`, `.claude/skills/improve-system/scripts/`, or `templates/frontend-build-job.yml`):
 
 ```powershell
 npm --prefix src/Frontend ci        # only when package.json or package-lock.json changed (the `qa` run does this too)

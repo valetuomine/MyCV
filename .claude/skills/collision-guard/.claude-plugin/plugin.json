@@ -1,0 +1,9 @@
+{
+  "name": "collision-guard",
+  "version": "0.1.0",
+  "description": "MyCV: Collision Guard asks for confirmation before a session edits a file that another session edited recently, and says which session did it and when. The window is set in .claude/hooks/collision-guard.json.",
+  "author": {
+    "name": "MyCV"
+  },
+  "types": "./types/index.d.ts"
+}
