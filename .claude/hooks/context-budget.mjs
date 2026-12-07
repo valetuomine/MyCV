@@ -1,5 +1,6 @@
-// UserPromptSubmit and PostToolUse hook: warns when the conversation context passes warnTokens and
-// stops the work at stopTokens, so a long task continues in a new chat through /handoff.
+// UserPromptSubmit and PostToolUse hook: warns when the conversation context passes warnTokens and,
+// at stopTokens, tells Claude to move a long task to a new chat through /handoff. It never blocks a message:
+// a blocked subagent report is not delivered again, so it would be lost.
 // The size is read from the end of the transcript, so it also works where the status line does not run.
 // It never fails: any error means doing nothing. Subagent tool calls are ignored.
 // For tests, the CONTEXT_BUDGET_CONFIG environment variable replaces the settings file name (a path
@@ -9,7 +10,7 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { contextStopReason, contextWarning, isChildSessionReport, isTaskNotification, kilo, parseContextLimits } from '../skills/usage-band/hooks/core.mjs';
+import { contextOverWarning, contextWarning, isChildSessionReport, isSubagentReport, isTaskNotification, kilo, parseContextLimits } from '../skills/usage-band/hooks/core.mjs';
 
 const TAIL_BYTES = 256 * 1024;
 const LARGE_TAIL_BYTES = 4 * 1024 * 1024;
@@ -125,7 +126,8 @@ const readContextTokens = (path) => findInTranscript(path, findContextTokens);
 
 /**
  * Reads the message of a transcript entry when the entry can start a turn: a main-chain user entry
- * that is not a tool result, a skill body (sourceToolUseID, turnCompanion) or a task notification.
+ * that is not a tool result, a skill body (sourceToolUseID, turnCompanion), a task notification or a
+ * subagent report.
  * @param {any} entry The parsed transcript entry.
  * @returns {{text: string, isMeta: boolean} | null} The message, or null when the entry cannot start a turn.
  */
@@ -137,14 +139,14 @@ const turnStartOf = (entry) => {
   const blocks = Array.isArray(content) ? content : [];
   if (blocks.some((block) => block?.type === 'tool_result')) return null;
   const text = typeof content === 'string' ? content : blocks.map((block) => (block?.type === 'text' ? String(block.text ?? '') : '')).join('');
-  if (isTaskNotification(text)) return null;
+  if (isTaskNotification(text) || isSubagentReport(text)) return null;
   return { text, isMeta: entry.isMeta === true };
 };
 
 /**
  * Finds the user message that started the current turn in a transcript tail: the latest main-chain
- * user entry that is not a tool result, a skill body (sourceToolUseID, turnCompanion) or a task
- * notification. A scheduled wake-up is such an entry (a meta entry with a plain string).
+ * user entry that is not a tool result, a skill body (sourceToolUseID, turnCompanion), a task
+ * notification or a subagent report. A scheduled wake-up is such an entry (a meta entry with a plain string).
  * @param {string} text The tail text.
  * @returns {{text: string, isMeta: boolean} | null} The message, or null when the turn start is not in the tail.
  */
@@ -189,23 +191,36 @@ const statePath = (sessionId) => {
 };
 
 /**
+ * The notices a session has been given: the warning under stopTokens, and the last repeatEveryTokens step over
+ * stopTokens of the user's warning and of Claude's stop hint (-1 for none).
+ * @typedef {{warned: boolean, lastWarnStep: number, lastStopStep: number}} NoticeState
+ */
+
+/**
+ * Reads a stored step number.
+ * @param {unknown} value The stored value.
+ * @returns {number} The step, or -1 when the value is not an integer.
+ */
+const stepOf = (value) => (Number.isInteger(value) ? Number(value) : -1);
+
+/**
  * Reads the per-session notice state.
  * @param {string} sessionId The session id.
- * @returns {{warned: boolean, lastStopStep: number}} The state; a missing or bad file means no notice was given.
+ * @returns {NoticeState} The state; a missing or bad file means no notice was given.
  */
 const loadState = (sessionId) => {
   try {
     const raw = JSON.parse(readFileSync(statePath(sessionId), 'utf8'));
-    return { warned: raw.warned === true, lastStopStep: Number.isInteger(raw.lastStopStep) ? raw.lastStopStep : -1 };
+    return { warned: raw.warned === true, lastWarnStep: stepOf(raw.lastWarnStep), lastStopStep: stepOf(raw.lastStopStep) };
   } catch {
-    return { warned: false, lastStopStep: -1 };
+    return { warned: false, lastWarnStep: -1, lastStopStep: -1 };
   }
 };
 
 /**
  * Stores the per-session notice state; failures are ignored.
  * @param {string} sessionId The session id.
- * @param {{warned: boolean, lastStopStep: number}} state The state.
+ * @param {NoticeState} state The state.
  * @returns {void}
  */
 const saveState = (sessionId, state) => {
@@ -217,48 +232,57 @@ const saveState = (sessionId, state) => {
 };
 
 /**
+ * Builds the output over stopTokens, each part at most once per repeatEveryTokens step: a warning for the user on
+ * either event, and on PostToolUse the stop hint for Claude. Neither blocks anything.
+ * @param {string} event The hook event name.
+ * @param {string} sessionId The session id.
+ * @param {number} tokens The context size.
+ * @param {{warnTokens: number, stopTokens: number, repeatEveryTokens: number}} limits The limits.
+ * @param {NoticeState} state The notices already given.
+ * @param {() => boolean} isReportOnly Tells whether the current turn only reports (the merge check wake-up or the
+ * report of a started session): it gets no stop hint, because the handoff waits for a user message. Called only when
+ * the hint would otherwise be given.
+ * @returns {object | null} The JSON output, or null when there is nothing to say.
+ */
+const overLimitOutput = (event, sessionId, tokens, limits, state, isReportOnly) => {
+  const { stopTokens, repeatEveryTokens } = limits;
+  const step = Math.floor((tokens - stopTokens) / repeatEveryTokens);
+  const warn = step > state.lastWarnStep;
+  const stop = event === 'PostToolUse' && step > state.lastStopStep && !isReportOnly();
+  if (!warn && !stop) return null;
+  saveState(sessionId, { warned: true, lastWarnStep: warn ? step : state.lastWarnStep, lastStopStep: stop ? step : state.lastStopStep });
+  const output = {};
+  if (warn) output.systemMessage = contextOverWarning(tokens, stopTokens);
+  if (stop) {
+    output.hookSpecificOutput = {
+      hookEventName: event,
+      additionalContext: `Context is ${kilo(tokens)} tokens, over the ${kilo(stopTokens)} limit. Finish the step in progress (never stop in the middle of a commit or a file edit), wait for the running subagents and process their reports, then run /handoff and end your turn so the work continues in a new chat.`,
+    };
+  }
+  return output;
+};
+
+/**
  * Builds the hook output for the event and context size and updates the notice state, so a notice
  * is not repeated until the context grows again after it shrank (for example after /compact).
  * @param {string} event The hook event name.
  * @param {string} sessionId The session id.
  * @param {number} tokens The context size.
- * @param {string} prompt The submitted prompt, for UserPromptSubmit.
  * @param {{warnTokens: number, stopTokens: number, repeatEveryTokens: number}} limits The limits.
- * @param {() => boolean} isMergeCheck Tells whether the current turn only reports (the merge check wake-up or the
- * report of a started session): over stopTokens it gets no stop hint, because the handoff waits for a user message. Called
- * only when the hint would otherwise be given.
+ * @param {() => boolean} isReportOnly See {@link overLimitOutput}.
  * @returns {object | null} The JSON output, or null when there is nothing to say.
  */
-const buildOutput = (event, sessionId, tokens, prompt, limits, isMergeCheck) => {
-  const { warnTokens, stopTokens, repeatEveryTokens } = limits;
+const buildOutput = (event, sessionId, tokens, limits, isReportOnly) => {
+  const { warnTokens, stopTokens } = limits;
   const state = loadState(sessionId);
+  if (tokens >= stopTokens) return overLimitOutput(event, sessionId, tokens, limits, state, isReportOnly);
+  const hasSteps = state.lastWarnStep >= 0 || state.lastStopStep >= 0;
   if (tokens < warnTokens) {
-    if (state.warned || state.lastStopStep >= 0) saveState(sessionId, { warned: false, lastStopStep: -1 });
+    if (state.warned || hasSteps) saveState(sessionId, { warned: false, lastWarnStep: -1, lastStopStep: -1 });
     return null;
   }
-  if (tokens < stopTokens && state.lastStopStep >= 0) {
-    saveState(sessionId, { ...state, lastStopStep: -1 });
-    state.lastStopStep = -1;
-  }
-  if (tokens >= stopTokens && event === 'UserPromptSubmit' && !prompt.trimStart().startsWith('/') && !isChildSessionReport(prompt)) {
-    return {
-      decision: 'block',
-      reason: contextStopReason(tokens, stopTokens),
-    };
-  }
-  if (tokens >= stopTokens) {
-    const step = Math.floor((tokens - stopTokens) / repeatEveryTokens);
-    if (event !== 'PostToolUse' || step <= state.lastStopStep || isMergeCheck()) return null;
-    saveState(sessionId, { warned: true, lastStopStep: step });
-    return {
-      hookSpecificOutput: {
-        hookEventName: event,
-        additionalContext: `Context is ${kilo(tokens)} tokens, over the ${kilo(stopTokens)} limit. Stop at the next safe point (not in the middle of a commit or a file edit), run /handoff and end your turn so the work continues in a new chat.`,
-      },
-    };
-  }
+  if (!state.warned || hasSteps) saveState(sessionId, { warned: true, lastWarnStep: -1, lastStopStep: -1 });
   if (state.warned) return null;
-  saveState(sessionId, { ...state, warned: true });
   return {
     systemMessage: contextWarning(tokens, stopTokens),
     hookSpecificOutput: {
@@ -274,10 +298,10 @@ try {
   if (!input?.agent_id && (event === 'UserPromptSubmit' || event === 'PostToolUse') && typeof input.transcript_path === 'string') {
     const tokens = readContextTokens(input.transcript_path);
     if (tokens !== null) {
-      const output = buildOutput(event, String(input.session_id ?? 'unknown'), tokens, String(input.prompt ?? ''), loadConfig(), () => isMergeCheckTurn(input.transcript_path) || isChildReportTurn(input.transcript_path));
+      const output = buildOutput(event, String(input.session_id ?? 'unknown'), tokens, loadConfig(), () => isMergeCheckTurn(input.transcript_path) || isChildReportTurn(input.transcript_path));
       if (output) process.stdout.write(JSON.stringify(output));
     }
   }
 } catch {
-  // Never block or break on an error.
+  // Never break on an error.
 }

@@ -211,15 +211,48 @@ describe('the context budget', () => {
     expect(headless.commands).toEqual([])
   })
 
-  test('drops a message over stopTokens on desktop and starts /handoff once', async ($, on) => {
+  test('warns over stopTokens at most once per repeatEveryTokens step, and again after the context shrank', async ($, on) => {
     const desktop = await engine(on, ['desktop'], 210_000)
-    const first = await $.prompt.submit(typed('jatka'))
-    expect(first).toEqual({ drop: expect.stringContaining('Konteksti on 210k tokenia (raja 200k)') })
-    await $.prompt.submit(typed('jatka vielä'))
+    const measure = (tokens: number) =>
+      $.session.measure({ context: { tokens, window: 1_000_000, percent: 1 }, rateLimits: [], changed: ['context'] })
+    const over = (size: string) => expect.stringContaining(`Konteksti on ${size} tokenia, yli rajan 200k`)
+
+    await measure(210_000)
+    await measure(210_000)
+    await measure(224_000)
+    expect(desktop.toasts).toEqual([over('210k')])
+    await measure(226_000)
+    await measure(249_000)
+    expect(desktop.toasts).toEqual([over('210k'), over('226k')])
+    await measure(160_000)
+    await measure(210_000)
+    expect(desktop.toasts).toEqual([over('210k'), over('226k'), over('210k')])
+    expect(desktop.toasts.join(' ')).not.toMatch(/estet|sallitaan/)
     await desktop.clock.advance(200)
-    expect(desktop.commands).toEqual(['handoff'])
-    expect(await $.prompt.submit(typed('/compact'))).toEqual({ text: '/compact' })
+    expect(desktop.commands).toEqual([])
   })
+})
+
+const CHILD_REPORT = '<system-reminder>\nThe session "US-249: PR" you started (local_083888e5-3d7d-4e98-937f-539bb2e4aba6) finished a turn.'
+
+describe('a message over stopTokens', () => {
+  const cases: [string, string][] = [
+    ['a user message', 'jatka'],
+    ['a subagent report', '<agent-message from="qa">\nAll checks passed.\n</agent-message>'],
+    ['a subagent hand-back', '[Subagent hand-back] All checks passed.'],
+    ['a task notification', '<task-notification><task-id>b1</task-id></task-notification>'],
+    ['the report of a child session', CHILD_REPORT],
+    ['the side-sessions event', '<side-sessions-event>\nfinished'],
+  ]
+  for (const [name, text] of cases) {
+    test(`lets ${name} through and starts no /handoff`, async ($, on) => {
+      const desktop = await engine(on, ['desktop'], 210_000)
+      expect(await $.prompt.submit(typed(text))).toEqual({ text })
+      await desktop.clock.advance(200)
+      expect(desktop.prompts).toEqual([text])
+      expect(desktop.commands).toEqual([])
+    })
+  }
 })
 
 describe('isChildSessionReport', () => {
@@ -236,31 +269,6 @@ describe('isChildSessionReport', () => {
       expect(isChildSessionReport(text)).toBe(expected)
     })
   }
-})
-
-describe('the report of a child session over stopTokens', () => {
-  test('is let through and starts no /handoff', async ($, on) => {
-    const desktop = await engine(on, ['desktop'], 210_000)
-    const text = '<system-reminder>\nThe session "US-249: PR" you started (local_083888e5-3d7d-4e98-937f-539bb2e4aba6) finished a turn.'
-    expect(await $.prompt.submit(typed(text))).toEqual({ text })
-    await desktop.clock.advance(200)
-    expect(desktop.commands).toEqual([])
-  })
-
-  test('lets the side-sessions event through too', async ($, on) => {
-    await engine(on, ['desktop'], 210_000)
-    const text = '<side-sessions-event>\nfinished'
-    expect(await $.prompt.submit(typed(text))).toEqual({ text })
-  })
-
-  test('still drops an ordinary message and one that only quotes the words, and starts /handoff', async ($, on) => {
-    const desktop = await engine(on, ['desktop'], 210_000)
-    const quote = 'The session "x" you started (local_1) finished a turn'
-    expect(await $.prompt.submit(typed(quote))).toEqual({ drop: expect.stringContaining('Konteksti on 210k') })
-    expect(await $.prompt.submit(typed('<system-reminder>\nOther text'))).toEqual({ drop: expect.stringContaining('Konteksti on 210k') })
-    await desktop.clock.advance(200)
-    expect(desktop.commands).toEqual(['handoff'])
-  })
 })
 
 describe('the model hint', () => {
@@ -395,12 +403,24 @@ describe('the model hint', () => {
     expect(await barText($, 'desktop')).toBeUndefined()
   })
 
-  test('does not use up the lookup on a dropped first message, and starts over with a new session', async ($, on) => {
+  test('is not started by a subagent report, which gets no cold session warning either', async ($, on) => {
+    const h = await hintEngine(on, ['desktop'])
+    h.transcript.mtimeMs = NOW_MS - 2 * 3600 * 1000
+    const report = 'Another Claude session sent a message:\n<agent-message from="qa">\n[Subagent hand-back] US-47 done'
+    expect(await $.prompt.submit(typed(report))).toEqual({ text: report })
+    await h.clock.advance(10)
+    expect(h.urls).toEqual([])
+    expect(h.toasts).toEqual([])
+    await $.prompt.submit(typed('US-212'))
+    await h.clock.advance(10)
+    expect(h.urls).toHaveLength(1)
+    expect(h.toasts).toHaveLength(1)
+  })
+
+  test('looks the work item up over stopTokens too, and starts over with a new session', async ($, on) => {
     const h = await hintEngine(on, ['desktop'])
     h.usage.context.tokens = 210_000
-    expect(await $.prompt.submit(typed('Jatka US-47'))).toEqual({ drop: expect.stringContaining('Konteksti') })
-    h.usage.context.tokens = 50_000
-    await $.prompt.submit(typed('Jatka US-47'))
+    expect(await $.prompt.submit(typed('Jatka US-47'))).toEqual({ text: 'Jatka US-47' })
     await h.clock.advance(10)
     expect(h.urls).toHaveLength(1)
     expect(await barText($, 'desktop')).toBe('US-47 · M · Sonnet, medium')
@@ -519,12 +539,12 @@ describe('the cold session warning', () => {
     expect(h.toasts).toHaveLength(1)
   })
 
-  test('is not shown for a message that the context stop drops', async ($, on) => {
+  test('is shown over stopTokens too, because the message goes through', async ($, on) => {
     const h = await engine(on, ['desktop'], 210_000)
     await turnDone($)
     await h.clock.advance(HOUR_MS + 60000)
-    expect(await $.prompt.submit(typed('jatketaan'))).toEqual({ drop: expect.stringContaining('Konteksti') })
-    expect(h.toasts.filter(t => t.includes('kylmä'))).toHaveLength(0)
+    expect(await $.prompt.submit(typed('jatketaan'))).toEqual({ text: 'jatketaan' })
+    expect(h.toasts.filter(t => t.includes('kylmä'))).toHaveLength(1)
   })
 
   test('is shown once with a context warning that has already been given', async ($, on) => {

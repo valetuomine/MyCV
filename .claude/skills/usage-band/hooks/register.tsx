@@ -7,7 +7,7 @@ import {
   checkGitOperation,
   coldSessionWarning,
   computeLimit,
-  contextStopReason,
+  contextOverWarning,
   contextWarning,
   findGitOperations,
   needsBranch,
@@ -15,6 +15,7 @@ import {
   formatEstimate,
   isChildSessionReport,
   isShellTool,
+  isSubagentReport,
   kilo,
   operationDirectory,
   parseBudgetConfig,
@@ -26,14 +27,14 @@ import {
 
 /**
  * The model recommendation bar of the work item that the first message names, drawn on all surfaces,
- * and the usage row, warnings and context stop for the surfaces that have no status line
+ * and the usage row and warnings for the surfaces that have no status line
  * (the desktop app and the VS Code panel). The terminal keeps the status line and the settings hooks
- * in .claude/hooks/, so the usage row, warnings and stop are off while a terminal draws the session.
+ * in .claude/hooks/, so the usage row and warnings are off while a terminal draws the session.
  * The settings files stay in .claude/hooks/ and are read from there, so they remain the only source.
  */
 
 const line = atom({ plugin: 'usage-band', key: 'line' } as const, '')
-const notice = atom({ plugin: 'usage-band', key: 'contextNotice' } as const, { warned: false, handoff: false } as ContextNotice)
+const notice = atom({ plugin: 'usage-band', key: 'contextNotice' } as const, { warned: false, overStep: -1 } as ContextNotice)
 
 const hint = atom({ plugin: 'usage-band', key: 'modelHint' } as const, { checked: false, text: '', generation: 0 } as ModelHint)
 
@@ -43,8 +44,6 @@ const toolbar = atom({ plugin: 'usage-band', key: 'toolbar' } as const, { availa
 
 type Figures = Pick<SessionMeasureInput, 'context' | 'rateLimits'>
 type Config = { budget: ReturnType<typeof parseBudgetConfig>; context: ReturnType<typeof parseContextLimits> }
-
-const HANDOFF_DELAY_MS = 100
 
 /** `base64(':proxy-injected')`: the placeholder token of the cloud environment, whose network secret the proxy swaps for the real one. */
 const PLACEHOLDER_TOKEN = 'OnByb3h5LWluamVjdGVk'
@@ -164,19 +163,27 @@ const warnBudget = async ($: EngineInterface, figures: Figures, config: Config, 
   if (await claimOnce($, `budget-${warning.key}-near`)) $.ui.toast(warning.text)
 }
 
-/** The context warning of context-budget.mjs: once a session over warnTokens, again after the context shrank. */
+/**
+ * The context warnings of context-budget.mjs, toasts that hold nothing back: once a session between warnTokens and
+ * stopTokens, and over stopTokens once per repeatEveryTokens step. They start again after the context shrank.
+ */
 const warnContext = async ($: EngineInterface, tokens: number | undefined, config: Config) => {
   if (tokens === undefined) return
-  const { warnTokens, stopTokens } = config.context
+  const { warnTokens, stopTokens, repeatEveryTokens } = config.context
   const state = await read($, notice)
   if (tokens < warnTokens) {
-    if (state.warned || state.handoff) await update($, notice, () => ({ warned: false, handoff: false }))
+    if (state.warned || state.overStep >= 0) await update($, notice, () => ({ warned: false, overStep: -1 }))
     return
   }
-  if (tokens < stopTokens && state.handoff) await update($, notice, s => ({ ...s, handoff: false }))
-  if (state.warned) return
-  await update($, notice, s => ({ ...s, warned: true }))
-  $.ui.toast(tokens >= stopTokens ? contextStopReason(tokens, stopTokens) : contextWarning(tokens, stopTokens))
+  if (tokens < stopTokens) {
+    if (!state.warned || state.overStep >= 0) await update($, notice, () => ({ warned: true, overStep: -1 }))
+    if (!state.warned) $.ui.toast(contextWarning(tokens, stopTokens))
+    return
+  }
+  const step = Math.floor((tokens - stopTokens) / repeatEveryTokens)
+  if (step <= state.overStep) return
+  await update($, notice, () => ({ warned: true, overStep: step }))
+  $.ui.toast(contextOverWarning(tokens, stopTokens))
 }
 
 /**
@@ -393,27 +400,11 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    if (e.command || e.isMeta || e.text.trimStart().startsWith('/') || isChildSessionReport(e.text)) return next(e)
-    const pass = async () => {
-      await warnCold($)
-      await startHint($, e.text)
-      return next(e)
-    }
-    if (!(await isAppOnly($))) return pass()
-    const config = await loadConfig($)
-    const { tokens } = (await $.session.usage()).context
-    if (tokens === undefined || tokens < config.context.stopTokens) return pass()
-    const reason = contextStopReason(tokens, config.context.stopTokens)
-    $.ui.toast(reason)
-    if (!(await read($, notice)).handoff) {
-      await update($, notice, s => ({ ...s, handoff: true }))
-      // A prompt.submit hook may not run a command (it would wait on the turn it holds), and a
-      // submitted '/handoff' text is refused as the person's own command: run it from a timer.
-      $.clock.after(HANDOFF_DELAY_MS, () => {
-        $.command.run({ command: 'handoff' }).catch(() => undefined)
-      })
-    }
-    return { drop: reason }
+    if (e.command || e.isMeta || e.text.trimStart().startsWith('/')) return next(e)
+    if (isChildSessionReport(e.text) || isSubagentReport(e.text)) return next(e)
+    await warnCold($)
+    await startHint($, e.text)
+    return next(e)
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {

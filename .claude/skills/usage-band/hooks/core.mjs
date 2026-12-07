@@ -106,13 +106,13 @@ export const parseContextLimits = (raw) => {
 export const kilo = (tokens) => `${Math.round(tokens / 1000)}k`;
 
 /**
- * Builds the reason shown when a message is blocked over stopTokens.
+ * Builds the warning shown over stopTokens.
  * @param {number} tokens The context size.
  * @param {number} stopTokens The stop limit.
- * @returns {string} The reason.
+ * @returns {string} The warning.
  */
-export const contextStopReason = (tokens, stopTokens) =>
-  `Konteksti on ${kilo(tokens)} tokenia (raja ${kilo(stopTokens)}). Aja /handoff ja jatka työtä uudessa chatissa annetulla aloitusviestillä. /-komennot (/handoff, /compact, /clear) sallitaan.`;
+export const contextOverWarning = (tokens, stopTokens) =>
+  `Konteksti on ${kilo(tokens)} tokenia, yli rajan ${kilo(stopTokens)}. Claude vie meneillään olevan vaiheen loppuun ja siirtää työn uuteen chattiin /handoffilla.`;
 
 /** The tag name of the message the app delivers when a session this chat started finishes a turn. */
 const CHILD_SESSION_TAG = 'side-sessions-event';
@@ -135,11 +135,14 @@ const BASH_TAG = 'bash-';
 /** The tag name of the message that carries a memory the user added with `#`. */
 const USER_MEMORY_TAG = 'user-memory';
 
+/** The tag name of the message that carries a subagent's report to the session that started it. */
+const AGENT_MESSAGE_TAG = 'agent-message';
+
 /**
  * The one list of tags that mark a message the app or another session wrote, not the user. Every entry is a
  * named constant above, and each is the start of a tag name after `<`, so `LOCAL_COMMAND_TAG` also covers
- * `<local-command-stdout>`. The context limit hook ({@link isChildSessionReport}) lets only
- * {@link CHILD_SESSION_TAG} through the stop, while the improve-system transcript analysis (`extract.mjs`) skips
+ * `<local-command-stdout>`. The context limit hook ({@link isChildSessionReport}) gives no stop
+ * hint only for {@link CHILD_SESSION_TAG}, while the improve-system transcript analysis (`extract.mjs`) skips
  * every entry. A plain array of strings is the simplest shape that both a prefix check and a regular expression
  * can be built from, and `core.mjs` stays free of imports.
  */
@@ -151,6 +154,7 @@ export const AUTOMATED_TAGS = Object.freeze([
   COMMAND_MESSAGE_TAG,
   BASH_TAG,
   USER_MEMORY_TAG,
+  AGENT_MESSAGE_TAG,
 ]);
 
 /**
@@ -163,10 +167,10 @@ export const isTaskNotification = (text) => text.trimStart().startsWith(`<${TASK
 /**
  * Tells whether a prompt is the report of a session this chat started (a handoff's new session or any child
  * session): the app delivers it as a `<system-reminder>` that names the session "you started (local_...)"
- * or as a `<side-sessions-event>`. Such a message is not the user's: over stopTokens it must neither be blocked
- * nor start another `/handoff`, because it only reports where the work continues. The `<side-sessions-event>`
+ * or as a `<side-sessions-event>`. Such a message is not the user's: over stopTokens its turn gets no stop hint,
+ * so it does not start another `/handoff`, because it only reports where the work continues. The `<side-sessions-event>`
  * form is accepted on its tag alone: the app's payload is not known to carry a session id, so a user message
- * that starts with that tag also passes the stop (accepted, as the user can run `/handoff` anyway).
+ * that starts with that tag also gets no hint (accepted, as the user can run `/handoff` anyway).
  * @param {string} text The prompt text.
  * @returns {boolean} True for a child session report.
  */
@@ -176,8 +180,27 @@ export const isChildSessionReport = (text) => {
   return start.startsWith('<system-reminder>') && /\bThe session "[^"\n]*" you started \(local_[\w-]+\)/.test(start.slice(0, 600));
 };
 
+/** The line the app puts in front of a message that an agent or another session sent. */
+const PEER_MESSAGE_PREAMBLE = 'Another Claude session sent a message:';
+
 /**
- * Builds the warning shown once over warnTokens.
+ * Tells whether a message is a subagent's report, which arrives in the middle of the work and is not the user's:
+ * it never starts a turn for the context limit hook and gets neither the cold session warning nor the model hint.
+ * The app delivers it as {@link PEER_MESSAGE_PREAMBLE} followed by an {@link AGENT_MESSAGE_TAG} element whose text
+ * starts with `[Subagent hand-back]`; the element and that marker also count without the preamble. Any
+ * {@link AGENT_MESSAGE_TAG} element counts, with or without the marker, because only an agent writes one. A message
+ * of another session has a different tag and does not count, nor does a message that only quotes these words later.
+ * @param {string} text The message text.
+ * @returns {boolean} True for a subagent report.
+ */
+export const isSubagentReport = (text) => {
+  const trimmed = text.trimStart();
+  const start = trimmed.startsWith(PEER_MESSAGE_PREAMBLE) ? trimmed.slice(PEER_MESSAGE_PREAMBLE.length).trimStart() : trimmed;
+  return start.startsWith(`<${AGENT_MESSAGE_TAG}`) || start.startsWith('[Subagent hand-back]');
+};
+
+/**
+ * Builds the warning shown once between warnTokens and stopTokens.
  * @param {number} tokens The context size.
  * @param {number} stopTokens The stop limit.
  * @returns {string} The warning.

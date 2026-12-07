@@ -13,10 +13,11 @@ export declare const budgetWarning: (
 ) => { level: 'over' | 'near'; key: string; text: string } | null
 export declare const parseContextLimits: (raw: unknown) => ContextLimits
 export declare const kilo: (tokens: number) => string
-export declare const contextStopReason: (tokens: number, stopTokens: number) => string
+export declare const contextOverWarning: (tokens: number, stopTokens: number) => string
 export declare const AUTOMATED_TAGS: readonly string[]
 export declare const isTaskNotification: (text: string) => boolean
 export declare const isChildSessionReport: (text: string) => boolean
+export declare const isSubagentReport: (text: string) => boolean
 export declare const contextWarning: (tokens: number, stopTokens: number) => string
 
 export type WorkItemRef = { label: string; id: string }
