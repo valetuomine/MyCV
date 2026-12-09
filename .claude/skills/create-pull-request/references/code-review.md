@@ -27,7 +27,7 @@ Run the review in a fresh-context subagent (`Agent`, `subagent_type: reviewer`, 
 | XS, S | `sonnet` | `medium` | A small change; Sonnet finds its problems at a lower cost |
 | M, L, XL | `opus` | `high` | The review is the step where a stronger model that thinks longer catches the bugs the writer missed, and it is one call with a fresh context, so the extra cost stays bounded |
 
-The review never runs on `haiku`, whatever the size: a cheaper model would lower the quality of the one step that catches what the writer missed. Haiku is for mechanical work only (*Mechanical Subagents* in [checks.md](checks.md), and the verbatim writes of `devops` in *Delegation*).
+The review never runs on `haiku`, whatever the size: a cheaper model would lower the quality of the one step that catches what the writer missed. Haiku is for mechanical work only: the jobs listed in *Mechanical Subagents* in [checks.md](checks.md), among them check runs without e2e and `devops` calls that only return named work items' states or write what the prompt gives verbatim.
 
 Read the size from the work item's `Effort` field (1–2 is XS–S, 3 or more is M or larger), or from the `Työmäärä` line of a Task or story that has no `Effort`. If the work item has neither, size the diff with the table in `estimate.md`, and take `opus` and `high` when in doubt.
 
