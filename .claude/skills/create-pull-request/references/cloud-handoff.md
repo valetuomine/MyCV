@@ -28,7 +28,7 @@ Part of the `create-pull-request` skill. This is the fallback route: a session i
    ```
    ````
 
-   The role comes from `references/roles.md` of `write-user-story`, and the branch name from [branch.md](branch.md). When the page or the scope changes, have this comment updated with `action: update` instead of adding another one, because it is a handoff note and not a record.
+   The role comes from `references/roles.md` of `write-user-story`, and the branch name from [branch.md](branch.md). Whether a later change edits this comment or adds a new one follows *Update or add* in step 4 of `.claude/skills/handoff/SKILL.md`.
 6. **Report** the story, the patch page and the comment, and end with the same command in the report.
 
 ## Patch Page Template
