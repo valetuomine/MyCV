@@ -1,7 +1,7 @@
 {
   "name": "usage-band",
   "version": "0.1.0",
-  "description": "MyCV: weekly budget, five-hour window and context row, warnings, none of which blocks a message, where the status line does not run (desktop app, VS Code panel), the model hint bar of the work item that the first message names, on every surface, the Never guard that denies pushes and commits the project forbids, a cold session warning, and the Siivoa haarat and Tarkista origin/main buttons.",
+  "description": "MyCV: weekly budget, five-hour window and context row, warnings, none of which blocks a message, where the status line does not run (desktop app, VS Code panel), the model hint bar of the work item that the first message names, on every surface, the Never guard that denies pushes and commits the project forbids, a cold session warning, a /handoff once at the weekly or five-hour usage limit, and the Siivoa haarat and Tarkista origin/main buttons.",
   "author": {
     "name": "MyCV"
   },

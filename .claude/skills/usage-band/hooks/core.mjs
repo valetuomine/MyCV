@@ -278,6 +278,123 @@ export const coldSessionWarning = (lastTurnMs, nowMs, tokens, config) => {
   return `Sessio on ollut käyttämättä ${idleText}, joten sen promptivälimuisti on todennäköisesti kylmä ja ${cost} luetaan nyt uudelleen ilman välimuistia. Jatka sellaisenaan tai aloita uusi chat /handoff-skillillä.`;
 };
 
+const USAGE_DEFAULTS = { weekPercent: 99, fiveHourPercent: 98 };
+/** The rate-limit windows that have a handoff limit: the engine's kind, the settings key and the Finnish name. */
+const USAGE_WINDOWS = [
+  { kind: 'seven_day', key: /** @type {const} */ ('weekPercent'), label: 'viikkokäyttö' },
+  { kind: 'five_hour', key: /** @type {const} */ ('fiveHourPercent'), label: '5 tunnin käyttö' },
+];
+
+/**
+ * Reads the parsed usage-limits.json; a missing object or a value that is not a percentage over 0 and at most 100
+ * falls back to its default, each key on its own.
+ * @param {any} raw The parsed settings, or anything else when the file was missing or bad.
+ * @returns {{weekPercent: number, fiveHourPercent: number}} The usage percentages at which the work is handed off.
+ */
+export const parseUsageLimits = (raw) => {
+  const settings = raw && typeof raw === 'object' ? raw : {};
+  /**
+   * Picks a configured percentage, or its default when the value is unusable.
+   * @param {'weekPercent' | 'fiveHourPercent'} key The setting name.
+   * @returns {number} The percentage.
+   */
+  const pick = (key) => (isPositive(settings[key]) && settings[key] <= 100 ? settings[key] : USAGE_DEFAULTS[key]);
+  return { weekPercent: pick('weekPercent'), fiveHourPercent: pick('fiveHourPercent') };
+};
+
+/**
+ * Tells whether a window's reset time has passed; a missing or unreadable time has not.
+ * @param {string | undefined} resetsAt The ISO 8601 reset time.
+ * @param {number} nowSeconds The current Unix time in seconds.
+ * @returns {boolean} True when the window has reset.
+ */
+const hasReset = (resetsAt, nowSeconds) => resetsAt !== undefined && Date.parse(resetsAt) / 1000 <= nowSeconds;
+
+/**
+ * Lists the windows whose usage is at or over its limit. A missing reading decides nothing, and a reading whose
+ * reset time has passed is not over.
+ * @param {readonly {kind: string, percentUsed: number, resetsAt?: string}[]} rateLimits The readings of the session.
+ * @param {{weekPercent: number, fiveHourPercent: number}} limits The limits.
+ * @param {number} nowSeconds The current Unix time in seconds.
+ * @returns {{kind: string, percent: number, limit: number, resetsAt: string | undefined}[]} The windows over their limit.
+ */
+export const overUsageWindows = (rateLimits, limits, nowSeconds) =>
+  USAGE_WINDOWS.flatMap(({ kind, key }) => {
+    const reading = rateLimits.find((window) => window.kind === kind);
+    if (!reading || reading.percentUsed < limits[key] || hasReset(reading.resetsAt, nowSeconds)) return [];
+    return [{ kind, percent: reading.percentUsed, limit: limits[key], resetsAt: reading.resetsAt }];
+  });
+
+/** What the toast says after the windows, by what happens to the handoff. */
+const USAGE_TOAST_ENDINGS = {
+  run: 'Työn tila kirjataan /handoffilla, uutta sessiota ei käynnistetä, ja työtä jatketaan käsin rajan nollautumisen jälkeen.',
+  ran: '/handoff on jo käynnistetty tässä chatissa, joten sitä ei ajeta uudelleen. Työtä jatketaan käsin rajan nollautumisen jälkeen.',
+  baseline:
+    'Raja oli jo ylitetty, kun chat avattiin, joten /handoffia ei ajeta automaattisesti. Aja tarvittaessa itse /handoff usage-limit.',
+};
+
+/**
+ * Builds the toast shown when a usage window goes over its limit.
+ * @param {readonly {kind: string, percent: number, limit: number}[]} windows The windows that went over.
+ * @param {'run' | 'ran' | 'baseline'} mode `run` when the handoff starts now, `ran` when it already started in this
+ *   chat, `baseline` when the limit was already over at the window's first reading, which starts nothing.
+ * @returns {string} The text.
+ */
+export const usageLimitToast = (windows, mode) => {
+  const named = windows
+    .map((window) => {
+      const label = USAGE_WINDOWS.find(({ kind }) => kind === window.kind)?.label ?? window.kind;
+      return `${label} ${Math.round(window.percent)} % (raja ${window.limit} %)`;
+    })
+    .join(' ja ');
+  return `Käyttöraja saavutettu: ${named}. ${USAGE_TOAST_ENDINGS[mode]}`;
+};
+
+/**
+ * Builds a remembered window; the reset time is left out when unknown, because the state may not hold `undefined`.
+ * @param {string} kind The window's kind.
+ * @param {string | undefined} resetsAt The ISO 8601 reset time.
+ * @returns {{kind: string, resetsAt?: string}} The entry.
+ */
+const remembered = (kind, resetsAt) => (resetsAt === undefined ? { kind } : { kind, resetsAt });
+
+/**
+ * Moves the session's usage-limit state on by one measurement. A window is remembered while it is over: it is
+ * forgotten when its reading falls under the limit or its reset time passes, and a missing reading keeps it. The
+ * handoff runs once while any window is remembered, so a second window that goes over runs nothing. The first
+ * reading of each window is its baseline (`seen`): a window that is already over then is remembered and runs
+ * nothing, so a chat opened over a limit starts no handoff.
+ * @param {{over: {kind: string, resetsAt?: string}[], handoffRan: boolean, seen: string[]}} state The remembered state.
+ * @param {readonly {kind: string, percentUsed: number, resetsAt?: string}[]} rateLimits The readings of the session.
+ * @param {{weekPercent: number, fiveHourPercent: number}} limits The limits.
+ * @param {number} nowSeconds The current Unix time in seconds.
+ * @returns {{state: {over: {kind: string, resetsAt?: string}[], handoffRan: boolean, seen: string[]}, crossed: ReturnType<typeof overUsageWindows>, run: boolean, mode: 'run' | 'ran' | 'baseline'}}
+ *   The new state, the windows that newly went over, whether the handoff runs now and the mode of the toast.
+ */
+export const advanceUsageLimits = (state, rateLimits, limits, nowSeconds) => {
+  const over = overUsageWindows(rateLimits, limits, nowSeconds);
+  const kept = state.over.flatMap(({ kind, resetsAt }) => {
+    if (hasReset(resetsAt, nowSeconds)) return [];
+    const current = over.find((window) => window.kind === kind);
+    if (!current && rateLimits.some((window) => window.kind === kind)) return [];
+    return [remembered(kind, current?.resetsAt ?? resetsAt)];
+  });
+  const crossed = over.filter((window) => kept.every(({ kind }) => kind !== window.kind));
+  const handoffRan = kept.length > 0 && state.handoffRan;
+  const run = !handoffRan && crossed.some(({ kind }) => state.seen.includes(kind));
+  const added = crossed.map(({ kind, resetsAt }) => remembered(kind, resetsAt));
+  const arrived = USAGE_WINDOWS.map(({ kind }) => kind).filter(
+    (kind) => !state.seen.includes(kind) && rateLimits.some((window) => window.kind === kind),
+  );
+  const quiet = handoffRan ? 'ran' : 'baseline';
+  return {
+    state: { over: [...kept, ...added], handoffRan: handoffRan || run, seen: [...state.seen, ...arrived] },
+    crossed,
+    run,
+    mode: run ? 'run' : quiet,
+  };
+};
+
 /**
  * One git command that the Never rules care about.
  * @typedef {object} GitOperation

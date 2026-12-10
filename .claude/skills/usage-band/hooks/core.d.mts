@@ -1,4 +1,6 @@
 /** Types of core.mjs for the TypeScript hooks module; core.mjs holds the code and its JSDoc. */
+import type { UsageLimitState } from '../types'
+
 export type BudgetConfig = { shares: number[]; margin: number }
 export type ContextLimits = { warnTokens: number; stopTokens: number; repeatEveryTokens: number }
 
@@ -34,6 +36,24 @@ export declare const coldSessionWarning: (
   tokens: number | undefined,
   config: ColdConfig,
 ) => string | null
+
+export type UsageLimits = { weekPercent: number; fiveHourPercent: number }
+export type UsageReading = { kind: string; percentUsed: number; resetsAt?: string }
+export type OverUsageWindow = { kind: string; percent: number; limit: number; resetsAt: string | undefined }
+export type UsageState = UsageLimitState
+export type UsageToastMode = 'run' | 'ran' | 'baseline'
+export declare const parseUsageLimits: (raw: unknown) => UsageLimits
+export declare const overUsageWindows: (rateLimits: readonly UsageReading[], limits: UsageLimits, nowSeconds: number) => OverUsageWindow[]
+export declare const usageLimitToast: (
+  windows: readonly { kind: string; percent: number; limit: number }[],
+  mode: UsageToastMode,
+) => string
+export declare const advanceUsageLimits: (
+  state: UsageState,
+  rateLimits: readonly UsageReading[],
+  limits: UsageLimits,
+  nowSeconds: number,
+) => { state: UsageState; crossed: OverUsageWindow[]; run: boolean; mode: UsageToastMode }
 
 /** One git command that the Never rules care about. */
 export type GitOperation = {

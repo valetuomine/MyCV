@@ -10,8 +10,11 @@ export type LastTurn = { activeAt: number; running: boolean }
 /** Whether the session toolbar buttons work here: a git folder and not a cloud session (`false` until the session start has looked). */
 export type Toolbar = { available: boolean }
 
+/** The usage windows that are over their handoff limit, with their reset times, whether the handoff has run while any of them was, and the kinds of windows that have had a reading (`seen`): a first reading is a baseline and runs nothing. */
+export type UsageLimitState = { over: { kind: string; resetsAt?: string }[]; handoffRan: boolean; seen: string[] }
+
 declare module 'claude-code' {
   interface PluginState {
-    'usage-band': { line: string; contextNotice: ContextNotice; modelHint: ModelHint; lastTurn: LastTurn; toolbar: Toolbar }
+    'usage-band': { line: string; contextNotice: ContextNotice; modelHint: ModelHint; lastTurn: LastTurn; toolbar: Toolbar; usageLimits: UsageLimitState }
   }
 }

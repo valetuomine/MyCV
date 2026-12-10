@@ -1,8 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMeasureInput } from 'claude-code'
 
-import type { ContextNotice, LastTurn, ModelHint, Toolbar } from '../types'
+import type { ContextNotice, LastTurn, ModelHint, Toolbar, UsageLimitState } from '../types'
 import {
+  advanceUsageLimits,
   budgetWarning,
   checkGitOperation,
   coldSessionWarning,
@@ -22,7 +23,9 @@ import {
   parseColdConfig,
   parseContextLimits,
   parseEstimate,
+  parseUsageLimits,
   syncStatus,
+  usageLimitToast,
 } from './core.mjs'
 
 /**
@@ -30,6 +33,7 @@ import {
  * and the usage row and warnings for the surfaces that have no status line
  * (the desktop app and the VS Code panel). The terminal keeps the status line and the settings hooks
  * in .claude/hooks/, so the usage row and warnings are off while a terminal draws the session.
+ * The handoff at the usage limits is the exception: it has no counterpart there, so it runs on every surface.
  * The settings files stay in .claude/hooks/ and are read from there, so they remain the only source.
  */
 
@@ -41,6 +45,8 @@ const hint = atom({ plugin: 'usage-band', key: 'modelHint' } as const, { checked
 const lastTurn = atom({ plugin: 'usage-band', key: 'lastTurn' } as const, { activeAt: 0, running: false } as LastTurn)
 
 const toolbar = atom({ plugin: 'usage-band', key: 'toolbar' } as const, { available: false } as Toolbar)
+
+const usageLimits = atom({ plugin: 'usage-band', key: 'usageLimits' } as const, { over: [], handoffRan: false, seen: [] } as UsageLimitState)
 
 type Figures = Pick<SessionMeasureInput, 'context' | 'rateLimits'>
 type Config = { budget: ReturnType<typeof parseBudgetConfig>; context: ReturnType<typeof parseContextLimits> }
@@ -184,6 +190,51 @@ const warnContext = async ($: EngineInterface, tokens: number | undefined, confi
   if (step <= state.overStep) return
   await update($, notice, () => ({ warned: true, overStep: step }))
   $.ui.toast(contextOverWarning(tokens, stopTokens))
+}
+
+/**
+ * Runs /handoff because a usage window is full. If the command is rejected, the skill is asked for in a prompt
+ * instead, and a toast tells when that fails too.
+ */
+const startHandoff = async ($: EngineInterface) => {
+  try {
+    await $.command.run({ command: 'handoff', args: 'usage-limit' })
+  } catch {
+    try {
+      await $.prompt.submit({ text: 'Aja /handoff-skilli argumentilla usage-limit.' })
+    } catch {
+      $.ui.toast('/handoff ei käynnistynyt: kirjoita itse /handoff usage-limit.')
+    }
+  }
+}
+
+/**
+ * At the limits of usage-limits.json: a toast when a usage window goes over and one /handoff while any is over, but
+ * none for a window that is already over at its first reading in the session.
+ * It runs on every surface that draws the session, the terminal included, because no status line or settings hook
+ * does this (and the desktop app with Remote Control reports a terminal surface). No message is held back and no
+ * session is started; any error is swallowed. The run is decided inside update(), which retries on a concurrent
+ * write, so two quick measurements cannot both start it.
+ */
+const watchUsageLimits = async ($: EngineInterface, rateLimits: Figures['rateLimits'], nowSeconds: number) => {
+  try {
+    if ((await $.session.surfaces()).length === 0) return
+    const limits = parseUsageLimits(await readJson($, '../../hooks/usage-limits.json'))
+    let step: ReturnType<typeof advanceUsageLimits> | undefined
+    await update($, usageLimits, state => {
+      step = advanceUsageLimits(state, rateLimits, limits, nowSeconds)
+      return step.state
+    })
+    if (!step || step.crossed.length === 0) return
+    $.ui.toast(usageLimitToast(step.crossed, step.mode))
+    if (step.run) {
+      $.clock.after(0, () => {
+        startHandoff($).catch(() => undefined)
+      })
+    }
+  } catch {
+    return
+  }
 }
 
 /**
@@ -380,6 +431,7 @@ export const register: Register = on => {
       await warnBudget($, e, config, nowSeconds)
       await warnContext($, e.context.tokens, config)
     }
+    await watchUsageLimits($, e.rateLimits, nowSeconds)
     return next(e)
   })
 

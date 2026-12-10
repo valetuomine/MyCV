@@ -3,6 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On, RenderSurface, SessionUsage } from 'claude-code'
 
 import {
+  advanceUsageLimits,
   budgetWarning,
   coldSessionWarning,
   computeLimit,
@@ -14,8 +15,11 @@ import {
   findWorkItem,
   formatEstimate,
   parseColdConfig,
+  overUsageWindows,
   parseEstimate,
+  parseUsageLimits,
   syncStatus,
+  usageLimitToast,
 } from '../hooks/core.mjs'
 import { formatLine } from '../hooks/register'
 
@@ -52,12 +56,23 @@ const engine = async (
   on: On,
   surfaces: RenderSurface[],
   tokens: number,
-  weekPercent = 22,
-  files: Record<string, string> = {},
-  failCommands = false,
+  {
+    weekPercent = 22,
+    files = {},
+    failCommands = false,
+    failPrompts = false,
+    usageLimits,
+  }: {
+    weekPercent?: number
+    files?: Record<string, string>
+    failCommands?: boolean
+    failPrompts?: boolean
+    usageLimits?: string
+  } = {},
 ) => {
   const toasts: string[] = []
   const commands: string[] = []
+  const commandArgs: string[] = []
   const prompts: string[] = []
   const transcript: { mtimeMs?: number } = {}
   on('session.info', () => ({ value: { transcriptPath: '/t.jsonl' } as never }))
@@ -81,6 +96,7 @@ const engine = async (
   on('fs.read', (_, e) => {
     const path = e.path.replace(/^[A-Za-z]:/, '').replaceAll('\\', '/')
     if (path in files) return { value: files[path]! }
+    if (usageLimits !== undefined && path.endsWith('usage-limits.json')) return { value: usageLimits }
     if (Object.keys(files).length > 0) throw new Error('missing')
     return {
     value: e.path.endsWith('azure-devops.json')
@@ -93,19 +109,21 @@ const engine = async (
     return { value: undefined }
   })
   on('prompt.submit', (_, e) => {
+    if (failPrompts) throw new Error('refused')
     prompts.push(e.text)
     return { text: e.text }
   })
   on('command.run', (_, e) => {
     if (failCommands) throw new Error('unknown command')
     commands.push(e.command)
+    commandArgs.push(e.args)
     return { text: '' }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('turn.start', () => ({ turnId: 't' }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
-  return { toasts, commands, prompts, usage, clock, transcript }
+  return { toasts, commands, commandArgs, prompts, usage, clock, transcript }
 }
 
 describe('the cumulative daily limit', () => {
@@ -173,7 +191,7 @@ describe('the weekly budget', () => {
     })
 
   test('warns once on desktop near the day limit, and once more over it', async ($, on) => {
-    const desktop = await engine(on, ['desktop'], 92_000, 40)
+    const desktop = await engine(on, ['desktop'], 92_000, { weekPercent: 40 })
     await measureWeek($, 40)
     await measureWeek($, 40)
     expect(desktop.toasts).toEqual([expect.stringContaining('tämän päivän raja 42 % lähestyy')])
@@ -203,7 +221,7 @@ describe('the context budget', () => {
   })
 
   test('stays quiet while no surface draws the session', async ($, on) => {
-    const headless = await engine(on, [], 260_000, 90)
+    const headless = await engine(on, [], 260_000, { weekPercent: 90 })
     await $.session.measure({ context: headless.usage.context, rateLimits: headless.usage.rateLimits, changed: ['context'] })
     expect(await $.prompt.submit(typed('jatka'))).toEqual({ text: 'jatka' })
     await headless.clock.advance(200)
@@ -559,6 +577,226 @@ describe('the cold session warning', () => {
   })
 })
 
+describe('the usage limits', () => {
+  const LIMITS = { weekPercent: 99, fiveHourPercent: 98 }
+  const NOW = NOW_MS / 1000
+  const week = (percentUsed: number, resetsAt: string = WEEK_RESETS) => ({ kind: 'seven_day', percentUsed, resetsAt })
+  const five = (percentUsed: number, resetsAt: string = FIVE_RESETS) => ({ kind: 'five_hour', percentUsed, resetsAt })
+  const PAST = new Date(NOW_MS - 60000).toISOString()
+  const measure = ($: Engine, ...rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[]) =>
+    $.session.measure({ context: { tokens: 10_000, window: 1_000_000, percent: 1 }, rateLimits, changed: ['rateLimits'] })
+  const limitToasts = (toasts: string[]) => toasts.filter(t => t.startsWith('Käyttöraja'))
+
+  test('reads the limits and falls back key by key', () => {
+    expect(parseUsageLimits({ weekPercent: 90, fiveHourPercent: 100 })).toEqual({ weekPercent: 90, fiveHourPercent: 100 })
+    for (const bad of [undefined, null, 'x', {}]) expect(parseUsageLimits(bad)).toEqual(LIMITS)
+    for (const bad of [0, -1, 101, Number.NaN, Number.POSITIVE_INFINITY, '90']) {
+      expect(parseUsageLimits({ weekPercent: bad, fiveHourPercent: 80 })).toEqual({ weekPercent: 99, fiveHourPercent: 80 })
+      expect(parseUsageLimits({ weekPercent: 80, fiveHourPercent: bad })).toEqual({ weekPercent: 80, fiveHourPercent: 98 })
+    }
+  })
+
+  test('decides each window on its own, from its limit on, and not without a reading or after the reset', () => {
+    const kinds = (...readings: ReturnType<typeof week>[]) => overUsageWindows(readings, LIMITS, NOW).map(w => w.kind)
+    expect(kinds()).toEqual([])
+    expect(kinds(week(98.9), five(97.9))).toEqual([])
+    expect(kinds(week(99), five(64))).toEqual(['seven_day'])
+    expect(kinds(week(50), five(98))).toEqual(['five_hour'])
+    expect(kinds(week(100), five(100))).toEqual(['seven_day', 'five_hour'])
+    expect(kinds(week(100, PAST), five(100, PAST))).toEqual([])
+  })
+
+  test('names the windows, the percentages and the limits in the toast', () => {
+    const text = usageLimitToast(overUsageWindows([week(99), five(98.5)], LIMITS, NOW), 'run')
+    expect(text).toContain('viikkokäyttö 99 % (raja 99 %) ja 5 tunnin käyttö 99 % (raja 98 %)')
+    expect(text).toContain('/handoffilla')
+    expect(text).toContain('uutta sessiota ei käynnistetä')
+    expect(text).toContain('käsin rajan nollautumisen jälkeen')
+  })
+
+  test('promises a handoff only in the toast of a run', () => {
+    const windows = overUsageWindows([five(99)], LIMITS, NOW)
+    const named = 'Käyttöraja saavutettu: 5 tunnin käyttö 99 % (raja 98 %). '
+    for (const mode of ['run', 'ran', 'baseline'] as const) expect(usageLimitToast(windows, mode).startsWith(named)).toBe(true)
+    expect(usageLimitToast(windows, 'ran')).toContain('on jo käynnistetty tässä chatissa')
+    expect(usageLimitToast(windows, 'ran')).not.toContain('kirjataan')
+    expect(usageLimitToast(windows, 'baseline')).toContain('ei ajeta automaattisesti')
+    expect(usageLimitToast(windows, 'baseline')).toContain('/handoff usage-limit')
+    expect(usageLimitToast(windows, 'baseline')).not.toContain('kirjataan')
+  })
+
+  test('takes the first reading of each window as its baseline', () => {
+    const empty = { over: [], handoffRan: false, seen: [] }
+    const first = advanceUsageLimits(empty, [five(99)], LIMITS, NOW)
+    expect(first).toMatchObject({ run: false, mode: 'baseline' })
+    expect(first.state).toEqual({ over: [{ kind: 'five_hour', resetsAt: FIVE_RESETS }], handoffRan: false, seen: ['five_hour'] })
+    // A measurement without the window establishes nothing, so its first reading is still a baseline.
+    expect(advanceUsageLimits(empty, [], LIMITS, NOW).state.seen).toEqual([])
+    const late = advanceUsageLimits(first.state, [five(99), week(99)], LIMITS, NOW)
+    expect(late).toMatchObject({ run: false, mode: 'baseline' })
+  })
+
+  test('leaves the reset time out of the state when the reading has none', () => {
+    const added = advanceUsageLimits({ over: [], handoffRan: false, seen: [] }, [{ kind: 'five_hour', percentUsed: 99 }], LIMITS, NOW)
+    const kept = advanceUsageLimits(added.state, [{ kind: 'five_hour', percentUsed: 99 }], LIMITS, NOW)
+    const missing = advanceUsageLimits(added.state, [], LIMITS, NOW)
+    for (const { state } of [added, kept, missing]) {
+      expect(state.over).toHaveLength(1)
+      expect('resetsAt' in state.over[0]!).toBe(false)
+    }
+  })
+
+  test('keeps a window over a missing reading and forgets it when its reset time passes', () => {
+    const baseline = advanceUsageLimits({ over: [], handoffRan: false, seen: [] }, [five(10)], LIMITS, NOW)
+    const first = advanceUsageLimits(baseline.state, [five(99)], LIMITS, NOW)
+    expect(first.run).toBe(true)
+    const missing = advanceUsageLimits(first.state, [], LIMITS, NOW + 60)
+    expect(missing.state).toEqual(first.state)
+    expect(missing.run).toBe(false)
+    const later = Date.parse(FIVE_RESETS) / 1000 + 1
+    expect(advanceUsageLimits(first.state, [], LIMITS, later).state).toEqual({ over: [], handoffRan: false, seen: ['five_hour'] })
+    const next = new Date((later + 5 * 3600) * 1000).toISOString()
+    const again = advanceUsageLimits(first.state, [five(99, next)], LIMITS, later)
+    expect(again.run).toBe(true)
+    expect(again.crossed).toHaveLength(1)
+  })
+
+  for (const surfaces of [['desktop'], ['terminal'], ['terminal', 'mobile']] as RenderSurface[][]) {
+    test(`toasts and runs /handoff usage-limit once on [${surfaces}]`, async ($, on) => {
+      const h = await engine(on, surfaces, 10_000)
+      await measure($, week(50), five(10))
+      await measure($, week(99), five(10))
+      await measure($, week(99), five(10))
+      await measure($, week(100), five(10))
+      await h.clock.advance(10)
+      expect(h.commands).toEqual(['handoff'])
+      expect(h.commandArgs).toEqual(['usage-limit'])
+      expect(limitToasts(h.toasts)).toHaveLength(1)
+      expect(await $.prompt.submit(typed('jatka'))).toEqual({ text: 'jatka' })
+      expect(h.prompts).toEqual(['jatka'])
+    })
+  }
+
+  test('toasts a second window without a second handoff', async ($, on) => {
+    const h = await engine(on, ['desktop'], 10_000)
+    await measure($, week(50), five(10))
+    await measure($, week(50), five(98))
+    await h.clock.advance(10)
+    await measure($, week(99), five(98))
+    await h.clock.advance(10)
+    const toasts = limitToasts(h.toasts)
+    expect(toasts).toHaveLength(2)
+    expect(toasts[0]).toContain('5 tunnin käyttö 98 %')
+    expect(toasts[1]).toContain('viikkokäyttö 99 %')
+    expect(toasts[1]).not.toContain('5 tunnin')
+    expect(toasts[0]).toContain('kirjataan /handoffilla')
+    expect(toasts[1]).toContain('on jo käynnistetty')
+    expect(h.commands).toEqual(['handoff'])
+  })
+
+  test('hands off again after the readings have fallen, and not after a missing reading', async ($, on) => {
+    const h = await engine(on, ['desktop'], 10_000)
+    await measure($, five(10))
+    await measure($, five(98))
+    await measure($)
+    await measure($, five(99))
+    await h.clock.advance(10)
+    expect(h.commands).toEqual(['handoff'])
+    await measure($, five(3))
+    await measure($, five(98))
+    await h.clock.advance(10)
+    expect(h.commands).toEqual(['handoff', 'handoff'])
+    expect(limitToasts(h.toasts)).toHaveLength(2)
+  })
+
+  test('hands off again once the window has reset by the clock', async ($, on) => {
+    const h = await engine(on, ['desktop'], 10_000)
+    await measure($, five(10))
+    await measure($, five(98))
+    await h.clock.advance(10)
+    expect(h.commands).toEqual(['handoff'])
+    await h.clock.advance(3 * 3600 * 1000)
+    await measure($, five(98))
+    await h.clock.advance(10)
+    expect(h.commands).toEqual(['handoff'])
+    await measure($, five(98, new Date(NOW_MS + 8 * 3600 * 1000).toISOString()))
+    await h.clock.advance(10)
+    expect(h.commands).toEqual(['handoff', 'handoff'])
+  })
+
+  test('uses the limits of usage-limits.json', async ($, on) => {
+    const h = await engine(on, ['desktop'], 10_000, { usageLimits: '{"fiveHourPercent": 50}' })
+    await measure($, week(10), five(10))
+    await measure($, week(98), five(50))
+    await h.clock.advance(10)
+    expect(h.commands).toEqual(['handoff'])
+    expect(limitToasts(h.toasts)).toEqual([expect.stringContaining('5 tunnin käyttö 50 % (raja 50 %)')])
+  })
+
+  test('only toasts for a window that is already over at its first reading', async ($, on) => {
+    const h = await engine(on, ['desktop'], 10_000)
+    await measure($, week(10), five(99))
+    await measure($, week(10), five(100))
+    await h.clock.advance(10)
+    expect(limitToasts(h.toasts)).toEqual([expect.stringContaining('ei ajeta automaattisesti')])
+    expect(h.commands).toEqual([])
+    expect(h.prompts).toEqual([])
+  })
+
+  for (const [name, between] of [
+    ['the reading fell', five(3)],
+    ['the window reset', five(0, new Date(NOW_MS + 8 * 3600 * 1000).toISOString())],
+  ] as const) {
+    test(`hands off at a later crossing of a baseline window after ${name}`, async ($, on) => {
+      const h = await engine(on, ['desktop'], 10_000)
+      await measure($, five(99))
+      await measure($, between)
+      await measure($, five(99))
+      await h.clock.advance(10)
+      expect(h.commands).toEqual(['handoff'])
+      expect(limitToasts(h.toasts).at(-1)).toContain('kirjataan /handoffilla')
+    })
+  }
+
+  test('hands off when a second window crosses after a baseline window', async ($, on) => {
+    const h = await engine(on, ['desktop'], 10_000)
+    await measure($, week(50), five(99))
+    await h.clock.advance(10)
+    expect(h.commands).toEqual([])
+    await measure($, week(99), five(99))
+    await h.clock.advance(10)
+    expect(h.commands).toEqual(['handoff'])
+    expect(limitToasts(h.toasts).at(-1)).toContain('viikkokäyttö 99 % (raja 99 %). Työn tila kirjataan')
+  })
+
+  test('does nothing in a headless run', async ($, on) => {
+    const h = await engine(on, [], 10_000)
+    await measure($, week(100), five(100))
+    await h.clock.advance(10)
+    expect(h.toasts).toEqual([])
+    expect(h.commands).toEqual([])
+    expect(h.prompts).toEqual([])
+  })
+
+  test('asks for the skill in a prompt when the command is rejected', async ($, on) => {
+    const h = await engine(on, ['desktop'], 10_000, { failCommands: true })
+    await measure($, week(10))
+    await measure($, week(99))
+    await h.clock.advance(10)
+    expect(h.prompts).toEqual(['Aja /handoff-skilli argumentilla usage-limit.'])
+    expect(h.toasts).toHaveLength(2)
+    expect(h.toasts[1]).toContain('viikkokäyttö')
+  })
+
+  test('tells the user to type the command when the prompt fails too', async ($, on) => {
+    const h = await engine(on, ['desktop'], 10_000, { failCommands: true, failPrompts: true })
+    await measure($, five(10))
+    await measure($, five(99))
+    await h.clock.advance(10)
+    expect(h.toasts.at(-1)).toContain('kirjoita itse /handoff usage-limit')
+  })
+})
+
 describe('the Never guard detection', () => {
   const reason = (command: string, context: { branch?: string; originIsPublic?: boolean } = {}) =>
     findGitOperations(command)
@@ -759,12 +997,12 @@ describe('the Never guard as a tool.call hook', () => {
   })
 
   test('reads the branch from .git/HEAD and from a worktree gitdir file', async ($, on) => {
-    await engine(on, ['desktop'], 1000, 22, {
+    await engine(on, ['desktop'], 1000, { files: {
       '/repo/.git/HEAD': 'ref: refs/heads/main\n',
       '/wt/.git': 'gitdir: /repo/.git/worktrees/wt\n',
       '/repo/.git/worktrees/wt/HEAD': 'ref: refs/heads/main\n',
       '/feat/.git/HEAD': 'ref: refs/heads/feat/x\n',
-    })
+    } })
     on('env.get', () => ({ value: undefined }))
     on('session.cwd', () => ({ value: '/repo' }))
     on('tool.call', () => ({ result: 'ran' as never }))
@@ -778,11 +1016,11 @@ describe('the Never guard as a tool.call hook', () => {
   })
 
   test('ignores trailing separators of the directory and a CRLF gitdir file', async ($, on) => {
-    await engine(on, ['desktop'], 1000, 22, {
+    await engine(on, ['desktop'], 1000, { files: {
       '/repo/.git/HEAD': 'ref: refs/heads/main\n',
       '/wt/.git': 'gitdir: /repo/.git/worktrees/wt\r\n',
       '/repo/.git/worktrees/wt/HEAD': 'ref: refs/heads/main\n',
-    })
+    } })
     on('env.get', () => ({ value: undefined }))
     on('session.cwd', () => ({ value: '/repo//' }))
     on('tool.call', () => ({ result: 'ran' as never }))
@@ -792,12 +1030,12 @@ describe('the Never guard as a tool.call hook', () => {
   })
 
   test('skips a comment line in a gitdir file and treats a file without gitdir as not a git folder', async ($, on) => {
-    await engine(on, ['desktop'], 1000, 22, {
+    await engine(on, ['desktop'], 1000, { files: {
       '/repo/.git/HEAD': 'ref: refs/heads/main\n',
       '/wt/.git': '# note\ngitdir: /repo/.git/worktrees/wt\n',
       '/repo/.git/worktrees/wt/HEAD': 'ref: refs/heads/main\n',
       '/odd/.git': 'nothing useful\n',
-    })
+    } })
     on('env.get', () => ({ value: undefined }))
     on('session.cwd', () => ({ value: '/repo' }))
     on('tool.call', () => ({ result: 'ran' as never }))
@@ -813,7 +1051,7 @@ describe('the session toolbar buttons', () => {
     on: On,
     { remote = false, gitOk = true, counts = '0	0', fetchOk = true, failCommands = false, refuseProcess = false }: { remote?: boolean; gitOk?: boolean; counts?: string; fetchOk?: boolean; failCommands?: boolean; refuseProcess?: boolean } = {},
   ) => {
-    const base = await engine(on, ['desktop'], 50_000, 22, gitOk ? {} : { '/elsewhere': 'x' }, failCommands)
+    const base = await engine(on, ['desktop'], 50_000, { files: gitOk ? {} : { '/elsewhere': 'x' }, failCommands })
     const argvs: string[][] = []
     const envs: Record<string, string>[] = []
     on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_REMOTE' && remote ? 'true' : undefined }))
