@@ -27,7 +27,7 @@ const {
   workByBranch,
 } = await import('./extract.mjs');
 const { AUTOMATED_TAGS, isChildSessionReport, isTaskNotification } = await import('../../usage-band/hooks/core.mjs');
-const { applyRun, emptyState, readState, reportPath, toTime, writeState } = await import('./state.mjs');
+const { applyRun, emptyState, main, readState, reportPath, toTime, uiReviewDue, writeState } = await import('./state.mjs');
 
 const user = (timestamp, content, extra = {}) => ({
   type: 'user',
@@ -355,6 +355,126 @@ describe('applyRun', () => {
     applyRun(state, { until: '2026-11-03T00:00:00Z', scheduled: true, report: 'r2.md' });
     applyRun(state, { until: '2026-11-04T00:00:00Z', reviewedReports: ['r2.md'] });
     assert.deepEqual(state.pendingReports, []);
+  });
+
+  const uiFinding = {
+    id: 'ui-home-card-focus',
+    title: 'Kortin fokus ei näy tummassa teemassa',
+    category: 'ui',
+    source: 'ui',
+    target: 'DESIGN.md#Featured CV Card',
+    kind: 'poikkeama',
+    area: 'saavutettavuus',
+    view: 'Home',
+    viewport: 'mobile',
+    screenshot: '.playwright-mcp/improve-system/2026-11-01/ui-home-mobile-dark.png',
+    severity: 'P2',
+  };
+
+  test('a UI-only run sets lastUiReview and leaves the history window and findings alone', () => {
+    const state = emptyState();
+    applyRun(state, { until: '2026-11-01T00:00:00Z', observed: [finding] });
+    applyRun(state, { until: '2026-11-02T00:00:00Z', fixed: [{ id: finding.id, date: '2026-11-02' }] });
+    applyRun(state, { until: '2026-11-20T00:00:00Z', history: false, uiReview: true, observed: [uiFinding] });
+    assert.equal(state.lastProcessed, '2026-11-02T00:00:00Z');
+    assert.equal(state.lastUiReview, '2026-11-20T00:00:00Z');
+    assert.equal(state.findings[finding.id].status, 'fixed', 'a UI run does not resolve a history finding');
+    assert.equal(state.findings[uiFinding.id].source, 'ui');
+    assert.deepEqual(state.runs.at(-1), {
+      at: state.runs.at(-1).at,
+      until: '2026-11-20T00:00:00Z',
+      scheduled: false,
+      history: false,
+      uiReview: true,
+      observed: 1,
+    });
+  });
+
+  test('a history run does not resolve a UI finding that it did not see', () => {
+    const state = emptyState();
+    applyRun(state, { until: '2026-11-01T00:00:00Z', history: false, uiReview: true, observed: [uiFinding] });
+    applyRun(state, { until: '2026-11-02T00:00:00Z', fixed: [{ id: uiFinding.id, date: '2026-11-01T12:00:00Z' }] });
+    applyRun(state, { until: '2026-11-20T00:00:00Z' });
+    assert.equal(state.findings[uiFinding.id].status, 'fixed');
+  });
+
+  test('a UI review marks a checked UI finding resolved, and recurring when it comes back', () => {
+    const state = emptyState();
+    applyRun(state, { until: '2026-11-01T00:00:00Z', history: false, uiReview: true, observed: [uiFinding] });
+    applyRun(state, { until: '2026-11-01T00:00:00Z', history: false, tickets: [{ id: uiFinding.id, workItem: 400 }] });
+    assert.deepEqual(applyRun(state, { until: '2026-11-20T00:00:00Z', history: false, uiReview: true, gone: [uiFinding.id] }), [
+      `${uiFinding.id}: resolved`,
+    ]);
+    assert.equal(state.findings[uiFinding.id].resolvedAt, '2026-11-20T00:00:00Z');
+    const later = { ...uiFinding, screenshot: '.playwright-mcp/improve-system/2026-12-10/ui-home-mobile-dark.png' };
+    applyRun(state, { until: '2026-12-10T00:00:00Z', history: false, uiReview: true, observed: [later] });
+    assert.equal(state.findings[uiFinding.id].status, 'recurring');
+    assert.equal(state.findings[uiFinding.id].screenshot, later.screenshot, 'a review refreshes the screenshot');
+  });
+
+  test('a UI finding fixed before the review and seen again is recurring; one fixed after it is not yet', () => {
+    const state = emptyState();
+    applyRun(state, { until: '2026-11-01T00:00:00Z', history: false, uiReview: true, observed: [uiFinding] });
+    applyRun(state, { until: '2026-11-05T00:00:00Z', history: false, fixed: [{ id: uiFinding.id, date: '2026-11-25' }] });
+    applyRun(state, { until: '2026-11-20T00:00:00Z', history: false, uiReview: true, observed: [uiFinding] });
+    assert.equal(state.findings[uiFinding.id].status, 'fixed', 'the fix came after this review');
+    applyRun(state, { until: '2026-12-10T00:00:00Z', history: false, uiReview: true, observed: [uiFinding] });
+    assert.equal(state.findings[uiFinding.id].status, 'recurring');
+  });
+
+  test('gone touches only UI findings and never a rejected one, and only in a UI review', () => {
+    const state = emptyState();
+    const rejected = { ...uiFinding, id: 'ui-rejected' };
+    applyRun(state, { until: '2026-11-01T00:00:00Z', observed: [finding, uiFinding, rejected], uiReview: true, rejected: ['ui-rejected'] });
+    applyRun(state, { until: '2026-11-02T00:00:00Z', gone: [uiFinding.id] });
+    assert.equal(state.findings[uiFinding.id].status, 'open', 'a run without a UI review decides no UI finding');
+    applyRun(state, { until: '2026-11-20T00:00:00Z', uiReview: true, gone: [finding.id, uiFinding.id, 'ui-rejected', 'missing'] });
+    assert.equal(state.findings[finding.id].status, 'open');
+    assert.equal(state.findings[uiFinding.id].status, 'resolved');
+    assert.equal(state.findings['ui-rejected'].status, 'rejected');
+    applyRun(state, { until: '2026-12-10T00:00:00Z', uiReview: true, observed: [{ ...uiFinding, id: 'ui-rejected' }] });
+    assert.equal(state.findings['ui-rejected'].status, 'rejected', 'a rejected finding stays rejected');
+  });
+
+  test('uiReviewDue is due when never run or more than 14 days old', () => {
+    assert.deepEqual(uiReviewDue(emptyState(), '2026-12-10T00:00:00Z'), { lastUiReview: null, daysSince: null, due: true });
+    const state = { ...emptyState(), lastUiReview: '2026-11-26T00:00:00Z' };
+    assert.equal(uiReviewDue(state, '2026-12-10T00:00:00Z').due, false, 'exactly 14 days is not over 14');
+    assert.deepEqual(uiReviewDue(state, '2026-12-11T00:00:00Z'), { lastUiReview: '2026-11-26T00:00:00Z', daysSince: 15, due: true });
+    assert.deepEqual(uiReviewDue(state, '2026-12-10T23:00:00Z'), { lastUiReview: '2026-11-26T00:00:00Z', daysSince: 14, due: true });
+  });
+
+  test('a finding in both observed and gone stays observed', () => {
+    const state = emptyState();
+    applyRun(state, { until: '2026-11-01T00:00:00Z', history: false, uiReview: true, observed: [uiFinding] });
+    const changes = applyRun(state, { until: '2026-11-20T00:00:00Z', history: false, uiReview: true, observed: [uiFinding], gone: [uiFinding.id] });
+    assert.deepEqual(changes, [`${uiFinding.id}: seen again (open)`]);
+    assert.equal(state.findings[uiFinding.id].status, 'open');
+    assert.equal(state.findings[uiFinding.id].lastSeen, '2026-11-20T00:00:00Z');
+    assert.equal(state.findings[uiFinding.id].resolvedAt, undefined);
+  });
+
+  test('a combined run moves both lastProcessed and lastUiReview', () => {
+    const state = emptyState();
+    applyRun(state, { until: '2026-11-20T00:00:00Z', history: true, uiReview: true, observed: [uiFinding] });
+    assert.equal(state.lastProcessed, '2026-11-20T00:00:00Z');
+    assert.equal(state.lastUiReview, '2026-11-20T00:00:00Z');
+  });
+
+  test('a UI finding that returns after being gone logs it', () => {
+    const state = emptyState();
+    applyRun(state, { until: '2026-11-01T00:00:00Z', history: false, uiReview: true, observed: [uiFinding] });
+    applyRun(state, { until: '2026-11-20T00:00:00Z', history: false, uiReview: true, gone: [uiFinding.id] });
+    const changes = applyRun(state, { until: '2026-12-10T00:00:00Z', history: false, uiReview: true, observed: [uiFinding] });
+    assert.deepEqual(changes, [`${uiFinding.id}: recurring after being gone`]);
+  });
+
+  test('the ui-due command prints the answer from the stored state', () => {
+    writeState({ ...emptyState(), lastUiReview: '2020-01-01T00:00:00Z' });
+    const answer = JSON.parse(main(['ui-due']));
+    assert.equal(answer.lastUiReview, '2020-01-01T00:00:00Z');
+    assert.equal(answer.due, true);
+    assert.ok(answer.daysSince > 14);
   });
 
   test('refuses a run without until and survives a broken state file', () => {
